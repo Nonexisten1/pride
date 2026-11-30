@@ -10,7 +10,7 @@ const ptSans = localFont({ src: "../../public/pride-home/pt-sans.ttf", variable:
 export const prideAssets = "/pride-home/"
 
 export function PrideSite({ children, catalog = false }: { children: ReactNode; catalog?: boolean }) {
-  return <div className={`pride-home ${catalog ? "pride-catalog" : ""} ${inter.variable} ${playfair.variable} ${ptSans.variable}`}>
+  return <div className={`pride-home ${catalog ? "pride-catalog" : "pride-landing"} ${inter.variable} ${playfair.variable} ${ptSans.variable}`}>
     <header className="pride-top">
       <nav className="pride-wrap pride-nav" aria-label="Главное меню">
         <a className="pride-nav-contacts" href={catalog ? "/#contacts" : "#contacts"}>Контакты <Image src={prideAssets + "imgIcon.svg"} alt="" width={9} height={5} /></a>
@@ -22,10 +22,21 @@ export function PrideSite({ children, catalog = false }: { children: ReactNode; 
       </nav>
     </header>
     {children}
-    <footer className="pride-footer">
+    {catalog ? <footer className="pride-footer">
       <div className="pride-wrap pride-footer-row"><p>Все права защищены</p><p>вКонтакте　 youtube　 rutube　 ЯДзен</p></div>
       <Image src={prideAssets + "imgPrideLogo014.png"} alt="Pride" width={150} height={127} />
       <p>Пользовательское соглашение</p>
-    </footer>
+    </footer> : <footer className="pride-footer">
+      <div className="pride-wrap pride-landing-footer">
+        <p>Все права защищены</p>
+        <Image className="pride-footer-logo" src={prideAssets + "imgPrideLogo014.png"} alt="Pride" width={150} height={127} />
+        <div className="pride-footer-socials">
+          {[["vk", "ВКонтакте"], ["youtube", "YouTube"], ["rutube", "Rutube"], ["zen", "Дзен"]].map(([name, label]) =>
+            <Image key={name} src={prideAssets + `social-${name}.svg`} alt={label} width={40} height={40} />
+          )}
+        </div>
+        <p className="pride-footer-policy">Политика конфиденциальности и пользовательское соглашение</p>
+      </div>
+    </footer>}
   </div>
 }

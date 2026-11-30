@@ -1,20 +1,15 @@
 import Image from "next/image"
 import Link from "next/link"
+import { HomeBanner } from "./home-banner"
 import { PrideSite, prideAssets as assets } from "./pride-site"
 
 const mapAddress = encodeURIComponent("Пенза, улица Гагарина, 11, литера Э")
 
 const categories = [
-  { name: "Хозяйственные", image: "img.png", description: "Экологически безопасное,\nнанотехнологичное сырьё.\nЭргономичная упаковка.", href: "/products" },
-  { name: "Для тела и бани", image: "img1.png", description: "Многообразие форм, богатая\nцветовая палитра, с массажным\nслоем и для бережного ухода\nза любым типом кожи." },
+  { name: "Хозяйственные", image: "img.png", description: "Используется для мытья посуды\nи поддержания чистоты в доме.\nЭргономичная упаковка.", href: "/products" },
+  { name: "Для тела и бани", image: "img1.png", description: "Многообразие форм и цвета.\nБережный уход за любым типом кожи." },
   { name: "Салфетки и тряпки", image: "img2.png", description: "Из вискозы, микрофибры,\nцеллюлозы, бамбукового волокна.\nДля влажной и сухой уборки." },
-  { name: "Автомобильные", image: "img3.png", description: "Бережный и эффективный\nуход за автомобилем." },
-]
-
-const lines = [
-  { name: "Pride Professional", description: "Разработана с учётом высоких требований специалистов к качеству, эффективности и комфорту в работе. Надёжные материалы и продуманные характеристики обеспечивают удобство использования и безупречный результат." },
-  { name: "Pride Spa", description: "Идеальное сочетание бережного ухода, комфорта и приятных ощущений. Превратите ежедневные водные процедуры в настоящий ритуал расслабления и заботы о себе." },
-  { name: "All In", description: "Линейка для тех, кто любит стиль в мелочах. Большие упаковки с эстетичным дизайном, практичным наполнением и высоким качеством исполнения." },
+  { name: "Автомобильные", image: "img3.png", description: "Лучший выбор для любого авто.\nВысокое и деликатное очищение\nкузова, стёкол и дисков." },
 ]
 
 const articles = [
@@ -25,6 +20,7 @@ const articles = [
 
 export default function Home() {
   return <PrideSite>
+    <HomeBanner />
 
     <section className="pride-wrap" aria-labelledby="home-title">
       <h1 id="home-title" className="pride-catalog-title">Каталог товаров</h1>
@@ -44,7 +40,6 @@ export default function Home() {
       </div>
     </section>
 
-    <div className="pride-motto"><div className="pride-wrap"><p>Создаем чистоту</p></div></div>
     <section className="pride-about" id="about" aria-labelledby="about-title">
       <div className="pride-wrap pride-about-grid">
         <div className="pride-about-logo"><Image src={assets + "imgVector3.svg"} alt="" width={476} height={403} /></div>
@@ -62,46 +57,6 @@ export default function Home() {
       </div>
     </section>
 
-    <section className="pride-wrap pride-lines" aria-labelledby="lines-title">
-      <h2 id="lines-title">Наши профессиональные линейки продуктов</h2>
-      <div className="pride-lines-grid">
-        <div className="pride-line-list">
-          {lines.map(({ name, description }) => <details className="pride-line" name="pride-line" key={name}>
-            <summary>{name}</summary>
-            <p>{description}</p>
-          </details>)}
-        </div>
-        <div className="pride-line-image">
-          <Image src={assets + "imgRectangle32.png"} alt="" fill sizes="(max-width: 720px) 100vw, 795px" />
-          {lines.map(({ name }, index) => <Image key={name} className="pride-line-variant" src={assets + `line-${index}.png`} alt="" fill sizes="(max-width: 720px) 100vw, 795px" />)}
-        </div>
-      </div>
-    </section>
-
-    <section id="contacts" className="pride-contacts" aria-label="Контакты">
-      <div className="pride-wrap pride-contacts-grid">
-        <div className="pride-contact-lead">
-          <h2>Есть вопросы?<br />Поможем в выборе товара,<br />расскажем об условиях сотрудничества</h2>
-          <Link className="pride-button" href="/apply">Связаться с менеджером</Link>
-          <p>*Минимальная сумма заказа от 150 000 ₽</p>
-        </div>
-        <dl className="pride-contact-list">
-          <dt>Режим нашей работы:</dt><dd>Пн -Пт 8:00-17:00</dd>
-          <dt>Телефоны для связи:</dt><dd><a href="tel:+78412496133">8(8412)49-61-33</a><br /><a href="tel:+78412496403">8(8412)49-64-03</a></dd>
-        </dl>
-        <div className="pride-contact-email">
-          <dl className="pride-contact-list">
-            <dt>Почта для связи:</dt><dd><a href="mailto:pride.zakaz@gmail.com">pride.zakaz@gmail.com</a><br /><a href="mailto:pnz.pride@gmail.com">pnz.pride@gmail.com</a></dd>
-          </dl>
-          <div className="pride-social-icons">
-            <Image src={assets + "imgIconBootstrapOutlineLogosWhatsapp.svg"} alt="WhatsApp" width={27} height={27} />
-            <Image src={assets + "imgIconBootstrapOutlineLogosTelegram.svg"} alt="Telegram" width={27} height={27} />
-            <span className="pride-vk"><Image src={assets + "imgVector1.svg"} alt="ВКонтакте" width={22} height={27} /><Image src={assets + "imgVector.svg"} alt="" width={20} height={27} /></span>
-          </div>
-        </div>
-      </div>
-    </section>
-
     <section className="pride-wrap pride-articles" aria-label="Статьи">
       <div className="pride-article-grid">
         {articles.map(({ title, description }) => <article key={title}>
@@ -111,13 +66,38 @@ export default function Home() {
       <button type="button" className="pride-arrow" aria-label="Следующая статья"><Image src={assets + "imgFrame10.svg"} alt="" width={34} height={31} /></button>
     </section>
 
-    <div className="pride-wrap pride-map">
-      <iframe
-        title="Яндекс Карты — Пенза, улица Гагарина, 11, литера Э"
-        src={`https://yandex.ru/map-widget/v1/?mode=search&text=${mapAddress}&z=16`}
-        loading="lazy"
-        allowFullScreen
-      />
+    <div className="pride-landing-bottom">
+      <section id="contacts" className="pride-contacts" aria-label="Контакты">
+        <div className="pride-wrap pride-contacts-grid">
+          <div className="pride-contact-lead">
+            <h2>Есть вопросы?<br />Поможем в выборе товара,<br />расскажем об условиях сотрудничества</h2>
+            <Link className="pride-button" href="/apply">Связаться с менеджером</Link>
+            <p>*Минимальная сумма заказа от 150 000 ₽</p>
+          </div>
+          <dl className="pride-contact-list">
+            <dt>Режим нашей работы:</dt><dd>Пн -Пт 8:00-17:00</dd>
+            <dt>Телефоны для связи:</dt><dd><a href="tel:+78412496133">8(8412)49-61-33</a><br /><a href="tel:+78412496403">8(8412)49-64-03</a></dd>
+          </dl>
+          <div className="pride-contact-email">
+            <dl className="pride-contact-list">
+              <dt>Почта для связи:</dt><dd><a href="mailto:pride.zakaz@gmail.com">pride.zakaz@gmail.com</a><br /><a href="mailto:pnz.pride@gmail.com">pnz.pride@gmail.com</a></dd>
+            </dl>
+            <div className="pride-social-icons">
+              <Image src={assets + "social-whatsapp.svg"} alt="WhatsApp" width={33} height={33} />
+              <Image src={assets + "social-telegram.svg"} alt="Telegram" width={33} height={33} />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <div className="pride-wrap pride-map">
+        <iframe
+          title="Яндекс Карты — Пенза, улица Гагарина, 11, литера Э"
+          src={`https://yandex.ru/map-widget/v1/?mode=search&text=${mapAddress}&z=16`}
+          loading="lazy"
+          allowFullScreen
+        />
+      </div>
     </div>
   </PrideSite>
 }
