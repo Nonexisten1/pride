@@ -50,6 +50,18 @@ class PipelineTest(unittest.TestCase):
             self.assertIn("external-scans == 'true'", self.jobs[scanner]["if"])
         self.assertIn("EXTERNAL_SCANS", str(self.jobs["quality"]["steps"]))
 
+    def test_pr_stages_check_direct_dependencies_after_optional_scans(self):
+        for name in ("test", "integration", "build", "scan", "e2e"):
+            with self.subTest(job=name):
+                job = self.jobs[name]
+                condition = job.get("if", "")
+                self.assertIn("!cancelled()", condition)
+                dependencies = job["needs"]
+                if isinstance(dependencies, str):
+                    dependencies = [dependencies]
+                for dependency in dependencies:
+                    self.assertIn(f"needs.{dependency}.result == 'success'", condition)
+
     def test_deploy_and_smoke_share_environment_lock(self):
         job = self.jobs["release"]
         self.assertIn("refs/heads/main", job["if"])

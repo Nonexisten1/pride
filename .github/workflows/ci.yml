@@ -177,6 +177,8 @@ jobs:
   test:
     name: 3 · Unit and SCA (${{ matrix.component }})
     needs: [prepare, quality]
+    # Optional scanners can be skipped on PRs. Check the jobs that this stage needs directly.
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.quality.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
@@ -212,6 +214,7 @@ jobs:
   integration:
     name: 3 · HTTP integration
     needs: [prepare, quality]
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.quality.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
@@ -277,6 +280,7 @@ jobs:
   build:
     name: 4 · Build (${{ matrix.component }})
     needs: [test, integration]
+    if: ${{ !cancelled() && needs.test.result == 'success' && needs.integration.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -306,6 +310,7 @@ jobs:
   scan:
     name: 4 · Trivy and Clair (${{ matrix.component }})
     needs: build
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -336,6 +341,7 @@ jobs:
   e2e:
     name: 5 · Chromium E2E
     needs: [prepare, scan]
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.scan.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
