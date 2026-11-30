@@ -1,20 +1,8 @@
 import { randomUUID } from "node:crypto"
-import { readFileSync } from "node:fs"
 import { expect, test } from "@playwright/test"
+import { browserBaseURL, readBrowserFixtures, signIn } from "./browser-helpers.mjs"
 
-const frontend = new URL(process.env.FRONTEND_SMOKE_URL ?? "http://127.0.0.1:3000")
-if (frontend.protocol !== "http:" || !["127.0.0.1", "localhost"].includes(frontend.hostname) ||
-  frontend.username || frontend.password) {
-  throw new Error("The company admission test requires a local HTTP frontend")
-}
-test.use({ baseURL: frontend.origin, timezoneId: "Europe/Moscow" })
-
-async function signIn(page, path, email, password) {
-  await page.goto(path)
-  await page.getByLabel("Email", { exact: true }).fill(email)
-  await page.getByLabel("Пароль", { exact: true }).fill(password)
-  await page.getByRole("button", { name: "Войти", exact: true }).click()
-}
+test.use({ baseURL: browserBaseURL, timezoneId: "Europe/Moscow" })
 
 async function submitApplication(page, company, email) {
   const tomorrowInMoscow = new Date(Date.now() + (24 + 3) * 60 * 60 * 1000)
@@ -67,13 +55,10 @@ async function activateAndSignIn(page, link, email, company) {
 
 test("company admission keeps the second buyer active after revoking the first", async ({ browser, baseURL, page: firstBuyer }) => {
   test.setTimeout(90_000)
-  const fixturePath = process.env.FRONTEND_SMOKE_FIXTURE_PATH
   const adminEmail = process.env.SMOKE_ADMIN_EMAIL
   const adminPassword = process.env.SMOKE_ADMIN_PASSWORD
-  if (!fixturePath || !adminEmail || !adminPassword) {
-    throw new Error("Set FRONTEND_SMOKE_FIXTURE_PATH, SMOKE_ADMIN_EMAIL and SMOKE_ADMIN_PASSWORD")
-  }
-  const managerAccount = JSON.parse(readFileSync(fixturePath, "utf8")).managers?.[0]
+  if (!adminEmail || !adminPassword) throw new Error("Set SMOKE_ADMIN_EMAIL and SMOKE_ADMIN_PASSWORD")
+  const managerAccount = readBrowserFixtures().managers?.[0]
   if (!managerAccount?.email || !managerAccount.password) throw new Error("A manager fixture is required")
   const run = randomUUID()
   const company = `Тестовая компания ${run}`

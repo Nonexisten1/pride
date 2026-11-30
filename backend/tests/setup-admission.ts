@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto"
 import { writeFile } from "node:fs/promises"
 import type { ExecArgs, IAuthModuleService } from "@medusajs/framework/types"
-import { Modules } from "@medusajs/framework/utils"
-import { createUserAccountWorkflow, createCustomerAccountWorkflow } from "@medusajs/medusa/core-flows"
+import { Modules, ProductStatus } from "@medusajs/framework/utils"
+import {
+  createCustomerAccountWorkflow, createProductCategoriesWorkflow, createProductsWorkflow, createUserAccountWorkflow,
+} from "@medusajs/medusa/core-flows"
 import { admission } from "../src/lib/admission"
 
 export default async function setup({ container }: ExecArgs) {
@@ -40,15 +42,39 @@ export default async function setup({ container }: ExecArgs) {
   const { email, password } = await createCustomer("unapproved")
   const unapproved = { email, password }
   const approvedBuyer = await createCustomer("approved")
+  const secondBuyer = await createCustomer("second-buyer")
   const company = await service.createCompanies({
     email: approvedBuyer.email, full_name: "Test buyer", phone: "+70000000000", company_name: "Test company",
     position: "Buyer", company_location: "Moscow", status: "approved", manager_id: managers[0].user_id,
     callback_from: new Date(), callback_until: new Date(Date.now() + 60 * 60 * 1000), callback_timezone: "Europe/Moscow",
   })
-  await service.createCompanyMembers({
-    company_id: company.id, customer_id: approvedBuyer.customer_id, email: approvedBuyer.email,
-  })
+  await service.createCompanyMembers([approvedBuyer, secondBuyer].map(buyer => ({
+    company_id: company.id, customer_id: buyer.customer_id, email: buyer.email,
+  })))
+
+  const orderProducts = [
+    { title: `Тестовая салфетка ${run.slice(0, 8)}`, category: "Салфетки", amount: 0.01 },
+    { title: `Тестовая щётка ${run.slice(0, 8)}`, category: "Щётки", amount: 149999.98 },
+  ]
+  const { result: categories } = await createProductCategoriesWorkflow(container).run({ input: {
+    product_categories: orderProducts.map(({ category }, index) => ({
+      name: category, handle: `browser-order-category-${index}-${run}`, is_active: true,
+    })),
+  } })
+  const variantTitle = "Коробка"
+  await createProductsWorkflow(container).run({ input: {
+    products: orderProducts.map(({ title, amount }, index) => ({
+      title, handle: `browser-order-product-${index}-${run}`,
+      status: ProductStatus.PUBLISHED, category_ids: [categories[index].id],
+      options: [{ title: "Фасовка", values: [variantTitle] }],
+      variants: [{
+        title: variantTitle, sku: `ORDER-${index}-${run}`, manage_inventory: false,
+        options: { Фасовка: variantTitle }, prices: [{ amount, currency_code: "rub" }],
+      }],
+    })),
+  } })
+  const orderLines = orderProducts.map(({ title }) => `${title} · ${variantTitle}`)
   await writeFile(process.env.ADMISSION_FIXTURE_PATH ?? "../.tools/admission-fixtures.json",
-    JSON.stringify({ managers, unapproved, unassignedStaff, approvedBuyer }), { mode: 0o600 })
+    JSON.stringify({ managers, unapproved, unassignedStaff, approvedBuyer, secondBuyer, orderLines }), { mode: 0o600 })
   console.log("Synthetic admission fixtures prepared; credentials saved privately")
 }
