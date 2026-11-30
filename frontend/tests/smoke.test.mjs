@@ -1,8 +1,20 @@
 import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
 import { test } from "node:test"
 
 const frontend = process.env.FRONTEND_SMOKE_URL ?? "http://127.0.0.1:3000"
 const backend = process.env.BACKEND_SMOKE_URL ?? "http://127.0.0.1:9000"
+const fixturePath = process.env.FRONTEND_SMOKE_FIXTURE_PATH
+const fixtures = fixturePath ? JSON.parse(readFileSync(fixturePath, "utf8")) : {}
+const admin = { email: process.env.SMOKE_ADMIN_EMAIL, password: process.env.SMOKE_ADMIN_PASSWORD }
+const manager = fixtures.managers?.[0] ?? { email: process.env.SMOKE_MANAGER_EMAIL, password: process.env.SMOKE_MANAGER_PASSWORD }
+const buyer = fixtures.approvedBuyer ?? { email: process.env.SMOKE_BUYER_EMAIL, password: process.env.SMOKE_BUYER_PASSWORD }
+
+if (process.env.CI === "true") {
+  for (const [role, { email, password }] of Object.entries({ admin, manager, buyer })) {
+    assert.ok(email && password, `Missing frontend smoke credentials for ${role}`)
+  }
+}
 
 async function page(path, cookie) {
   const response = await fetch(new URL(path, frontend), {
@@ -79,9 +91,9 @@ test("public pages work and protected pages redirect to the correct sign-in", as
 })
 
 test("administrator can open staff management and statistics", {
-  skip: !process.env.SMOKE_ADMIN_EMAIL || !process.env.SMOKE_ADMIN_PASSWORD,
+  skip: !admin.email || !admin.password,
 }, async () => {
-  const cookie = await cookieFor("user", process.env.SMOKE_ADMIN_EMAIL, process.env.SMOKE_ADMIN_PASSWORD)
+  const cookie = await cookieFor("user", admin.email, admin.password)
   const home = await expectPage("/staff", "Заявки компаний", cookie)
   assert.ok(home.text.includes('href="/staff/team"') && home.text.includes('href="/staff/statistics"'))
   await expectPage("/staff/team", "Портальные роли", cookie)
@@ -91,9 +103,9 @@ test("administrator can open staff management and statistics", {
 })
 
 test("manager can open orders while administrative pages remain closed", {
-  skip: !process.env.SMOKE_MANAGER_EMAIL || !process.env.SMOKE_MANAGER_PASSWORD,
+  skip: !manager.email || !manager.password,
 }, async () => {
-  const cookie = await cookieFor("user", process.env.SMOKE_MANAGER_EMAIL, process.env.SMOKE_MANAGER_PASSWORD)
+  const cookie = await cookieFor("user", manager.email, manager.password)
   const home = await expectPage("/staff", "Заявки компаний", cookie)
   assert.ok(!home.text.includes('href="/staff/team"') && !home.text.includes('href="/staff/statistics"'))
   await expectPage("/staff/orders", "Заказы покупателей", cookie)
@@ -102,9 +114,9 @@ test("manager can open orders while administrative pages remain closed", {
 })
 
 test("approved buyer can open catalog, company orders and chat", {
-  skip: !process.env.SMOKE_BUYER_EMAIL || !process.env.SMOKE_BUYER_PASSWORD,
+  skip: !buyer.email || !buyer.password,
 }, async () => {
-  const cookie = await cookieFor("customer", process.env.SMOKE_BUYER_EMAIL, process.env.SMOKE_BUYER_PASSWORD)
+  const cookie = await cookieFor("customer", buyer.email, buyer.password)
   await expectPage("/account", "Кабинет компании", cookie)
   await expectPage("/catalog", "Каталог", cookie)
   await expectPage("/orders", "Заявки компании", cookie)
