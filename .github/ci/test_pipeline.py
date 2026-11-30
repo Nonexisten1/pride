@@ -62,6 +62,15 @@ class PipelineTest(unittest.TestCase):
                 for dependency in dependencies:
                     self.assertIn(f"needs.{dependency}.result == 'success'", condition)
 
+    def test_sonar_cloud_receives_the_organization_key(self):
+        steps = self.jobs["sonar"]["steps"]
+        setup = next(step for step in steps if step.get("name") == "Check SonarQube setup")
+        scan = next(step for step in steps if step.get("uses", "").startswith("SonarSource/sonarqube-scan-action@"))
+        self.assertIn("vars.SONAR_ORGANIZATION", setup["env"].get("SONAR_ORGANIZATION", ""))
+        self.assertIn("sonarcloud.io", setup["run"])
+        self.assertIn("-Dsonar.organization=", scan["with"]["args"])
+        self.assertIn("vars.SONAR_ORGANIZATION", scan["with"]["args"])
+
     def test_deploy_and_smoke_share_environment_lock(self):
         job = self.jobs["release"]
         self.assertIn("refs/heads/main", job["if"])

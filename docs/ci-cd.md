@@ -15,15 +15,17 @@ SCA, Trivy и Clair блокируют выпуск при High или Critical.
 
 ## Подключение сканеров
 
-GitHub Environment `ci-scanners` допускает только ветку `main`. Начальное значение `APPSCREENER_MIN_SCORE` равно `4` из `5`, а `SONAR_PROJECT_KEY` задан как `pride`. Linux runner должен видеть оба сервиса по HTTPS.
+GitHub Environment `ci-scanners` допускает только ветку `main`. Начальное значение `APPSCREENER_MIN_SCORE` равно `4` из `5`. Linux runner должен видеть оба сервиса по HTTPS.
 
 | Тип | Имена и значения |
 | --- | --- |
 | Variables | `APPSCREENER_API` — REST URL, `APPSCREENER_PROJECT` — UUID проекта SAST, `APPSCREENER_MIN_SCORE` — минимальная оценка по вашей политике. |
 | Variables | `APPSCREENER_CLI_URL` — HTTPS URL для `clt.jar` из установленной версии, `APPSCREENER_CLI_SHA256` — контрольная сумма от администратора сервиса. |
 | Secret | `APPSCREENER_TOKEN` — токен запуска сканирования и чтения результата. |
-| Variables | `SONAR_HOST_URL` — HTTPS URL, `SONAR_PROJECT_KEY` — ключ проекта с настроенным Quality Gate. |
+| Variables | `SONAR_HOST_URL` — HTTPS URL, `SONAR_PROJECT_KEY` — ключ проекта с настроенным Quality Gate, `SONAR_ORGANIZATION` — ключ организации для SonarQube Cloud. |
 | Secret | `SONAR_TOKEN` — токен анализа проекта. |
+
+Для SonarQube Cloud Pride используются `https://sonarcloud.io`, проект `Nonexisten1_pride` и организация `nonexisten1`. Переключите **Automatic Analysis** в **Off** в настройках **Analysis Method** проекта, чтобы анализ выполнялся из GitHub Actions. [Инструкция SonarQube Cloud](https://docs.sonarsource.com/sonarqube-cloud/getting-started/github)
 
 Интеграция Solar использует команды CLT `start`, `status` и `score`, описанные в руководстве 3.14.2. При первом прогоне сверяйте формат ответа с установленной версией. Clair запускается на runner с отдельным PostgreSQL и временным реестром. Он проверяет пакеты Debian. Обновление OSV в Clair 4.9.0 падает на текущих данных, поэтому проверка npm-пакетов проходит через Trivy и Bun audit. [Руководство Solar appScreener](https://rt-solar.ru/upload/documents/appscreener/solar-appscreener-v-3-14-2-user-guide.pdf) · [Ошибка Claircore](https://github.com/quay/claircore/issues/2017)
 
