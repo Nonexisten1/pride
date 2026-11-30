@@ -1,0 +1,79 @@
+import { expect, test } from "@playwright/test"
+import { browserBaseURL, readBrowserFixtures, signIn } from "./browser-helpers.mjs"
+
+test.use({ baseURL: browserBaseURL })
+
+test("buyers see a minimum-value order move from submission to shipment", async ({ page: buyer, browser, baseURL }) => {
+  test.setTimeout(90_000)
+  const { approvedBuyer, secondBuyer, managers, orderLines } = readBrowserFixtures()
+  const managerAccount = managers?.[0]
+  if (!approvedBuyer || !secondBuyer || !managerAccount || orderLines?.length !== 2) {
+    throw new Error("Regenerate the order fixtures with bun run test:admission:setup")
+  }
+  const [pennyLine, otherLine] = orderLines
+
+  const orderId = await test.step("The buyer finishes a two-line order at the exact minimum", async () => {
+    await signIn(buyer, "/login", approvedBuyer.email, approvedBuyer.password)
+    await buyer.getByRole("link", { name: "Открыть каталог" }).click()
+    const draft = buyer.getByRole("region", { name: "Заявка на заказ" })
+    const submit = draft.getByRole("button", { name: "Отправить заявку" })
+    const addPenny = buyer.getByRole("button", { name: `Добавить: ${pennyLine}`, exact: true })
+    await addPenny.click()
+    await buyer.getByRole("button", { name: `Добавить: ${otherLine}`, exact: true }).click()
+    await expect(draft.getByText(/По каталогу 149\s999,99\s₽/)).toBeVisible()
+    await expect(draft.getByRole("status")).toHaveText(/осталось 0,01\s₽/)
+    await expect(submit).toBeDisabled()
+
+    await addPenny.click()
+    await expect(draft.getByRole("spinbutton", { name: `Количество: ${pennyLine}` })).toHaveValue("2")
+    await expect(draft.getByText(/По каталогу 150\s000,00\s₽/)).toBeVisible()
+    await expect(submit).toBeEnabled()
+    await submit.click()
+    await draft.getByRole("link", { name: "Открыть заявку" }).click()
+    await expect(buyer.getByRole("heading", { name: "Заявка отправлена" })).toBeVisible()
+    await expect(buyer.getByText(/Итого 150\s000,00\s₽/)).toBeVisible()
+    await expect(buyer.getByRole("listitem").filter({ hasText: pennyLine })).toContainText(/2 шт\. × 0,01\s₽/)
+    await expect(buyer.getByRole("listitem").filter({ hasText: otherLine })).toContainText(/1 шт\. × 149\s999,98\s₽/)
+    return new URL(buyer.url()).pathname.split("/").at(-1)
+  })
+
+  const manager = await browser.newPage({ baseURL })
+  const colleague = await browser.newPage({ baseURL })
+  try {
+    await test.step("The manager and the second buyer open the same order", async () => {
+      await signIn(manager, "/staff/login", managerAccount.email, managerAccount.password)
+      await manager.getByRole("link", { name: "Заказы покупателей" }).click()
+      await manager.getByRole("link", { name: `Заявка ${orderId}`, exact: true }).click()
+      await signIn(colleague, "/login", secondBuyer.email, secondBuyer.password)
+      await colleague.getByRole("link", { name: "Мои заявки" }).click()
+      await colleague.getByRole("link", { name: `Заявка ${orderId}`, exact: true }).click()
+      await expect(colleague.getByRole("heading", { name: "Заявка отправлена" })).toBeVisible()
+    })
+
+    await test.step("The manager confirms, records documents and payment, and marks shipment", async () => {
+      await manager.getByRole("button", { name: "Подтвердить заявку" }).click()
+      await expect(manager.getByRole("heading", { name: "Заказ создан" })).toBeVisible()
+      await colleague.reload()
+      await expect(colleague.getByRole("heading", { name: "Заказ создан" })).toBeVisible()
+
+      const documentsNotice = `Заказ ${orderId}: менеджер отправил документы на рабочую почту`
+      await manager.getByRole("button", { name: "Отметить отправку документов" }).click()
+      await expect(manager.getByText(documentsNotice, { exact: true })).toBeVisible()
+      await expect(manager.getByRole("heading", { name: "Заказ создан" })).toBeVisible()
+
+      await manager.getByRole("button", { name: "Отметить получение оплаты" }).click()
+      await expect(manager.getByRole("heading", { name: "Оплачен" })).toBeVisible()
+      await colleague.reload()
+      await expect(colleague.getByRole("heading", { name: "Оплачен" })).toBeVisible()
+
+      await manager.getByRole("button", { name: "Отметить отправку заказа" }).click()
+      await expect(manager.getByRole("heading", { name: "Отправлен" })).toBeVisible()
+      await colleague.reload()
+      await expect(colleague.getByRole("heading", { name: "Отправлен" })).toBeVisible()
+      await expect(colleague.getByText(documentsNotice, { exact: true })).toBeVisible()
+      await expect(colleague.getByText(`Заказ ${orderId}: Отправлен`, { exact: true })).toBeVisible()
+    })
+  } finally {
+    await Promise.all([manager.close(), colleague.close()])
+  }
+})

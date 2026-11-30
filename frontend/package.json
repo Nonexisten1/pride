@@ -9,7 +9,7 @@
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "test:smoke": "node --test --test-isolation=none tests/smoke.test.mjs",
-    "test:browser": "playwright test tests/company-admission.spec.mjs --reporter=line --output=.next/browser-tests"
+    "test:browser": "playwright test tests/company-admission.spec.mjs tests/order.spec.mjs --workers=1 --reporter=line --output=.next/browser-tests"
   },
   "dependencies": {
     "next": "^16.4.5",
