@@ -50,6 +50,9 @@ jobs:
         run: |
           bun install --frozen-lockfile
           bun run build
+      - name: Install Chromium for browser tests
+        working-directory: frontend
+        run: bunx playwright install --with-deps --only-shell chromium
       - name: Start PostgreSQL and Dragonfly
         run: docker compose up -d --wait --wait-timeout 120 postgres dragonfly
       - name: Migrate and prepare test data
@@ -63,7 +66,7 @@ jobs:
           bun run admin:create -e "$SMOKE_ADMIN_EMAIL" -p "$SMOKE_ADMIN_PASSWORD"
           bun run portal:admin
           bun run test:admission:setup
-      - name: Run backend integration and frontend smoke tests
+      - name: Run backend and frontend integration tests
         env:
           ADMISSION_FIXTURE_PATH: ${{ runner.temp }}/admission-fixtures.json
         run: |
@@ -78,7 +81,12 @@ jobs:
             --max-time 5 --retry-max-time 60 --output /dev/null http://127.0.0.1:3000/
           bun run test:smoke
           bun run test:admission
-          (cd ../frontend && FRONTEND_SMOKE_FIXTURE_PATH="$ADMISSION_FIXTURE_PATH" bun run test:smoke)
+          (
+            cd ../frontend
+            export FRONTEND_SMOKE_FIXTURE_PATH="$ADMISSION_FIXTURE_PATH"
+            bun run test:smoke
+            bun run test:browser
+          )
       - name: Show service logs on failure
         if: failure()
         run: |

@@ -53,12 +53,13 @@ bun run dev
 | `backend/` или `frontend/` | `bun run build` | Сборка соответствующего приложения |
 | `backend/` | `bun run test:smoke`, `bun run test:admission` | HTTP API и сценарии допуска на запущенном бекенде с тестовыми данными |
 | `frontend/` | `bun run test:smoke` | Страницы работающего портала и доступ по ролям |
+| `frontend/` | `bun run test:browser` | Допуск двух сотрудников компании через Chromium. [Подготовка и запуск](docs/local-development.md#браузерный-тест-допуска-компании) |
 
 Для интеграционных тестов используй отдельную тестовую базу. Порядок подготовки данных и запуска обоих приложений приведён в [интеграционном workflow](.github/workflows/integration.yml).
 
 ## Деплой и CI/CD
 
-GitHub Actions проверяет pull request в `main` и изменения после push в `main`. Основной workflow проверяет типы, запускает автономные тесты бекенда и собирает оба приложения. Интеграционный workflow поднимает PostgreSQL и Dragonfly, применяет миграции и запускает HTTP-тесты бекенда и фронтенда. [Основной workflow](.github/workflows/ci.yml) · [История запусков](https://github.com/Nonexisten1/pride/actions)
+GitHub Actions проверяет pull request в `main` и изменения после push в `main`. Основной workflow проверяет типы, запускает автономные тесты бекенда и собирает оба приложения. Интеграционный workflow поднимает PostgreSQL и Dragonfly, применяет миграции и запускает HTTP-тесты и браузерный тест допуска компании. [Основной workflow](.github/workflows/ci.yml) · [История запусков](https://github.com/Nonexisten1/pride/actions)
 
 Документирован локальный запуск, включая запуск собранных приложений. Автоматической выкладки на VPS в workflow нет. Развёртывание в production пока не подтверждено.
 
