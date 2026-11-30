@@ -1,0 +1,9 @@
+{
+  "name": "pride-ci-lint",
+  "private": true,
+  "devDependencies": {
+    "eslint": "9.39.4",
+    "typescript-eslint": "8.56.1",
+    "typescript": "5.9.3"
+  }
+}

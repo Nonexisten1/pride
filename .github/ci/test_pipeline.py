@@ -1,0 +1,63 @@
+"""Check the CI graph with Python 3 and PyYAML from the repository root."""
+
+from pathlib import Path
+import unittest
+
+import yaml
+
+
+class PipelineTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        root = Path(__file__).resolve().parents[2]
+        workflow = root / ".github/workflows/ci.yml"
+        cls.jobs = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]
+        cls.legacy = workflow.with_name("integration.yml")
+
+    def test_single_workflow_has_ordered_release_stages(self):
+        edges = {
+            "lint": {"prepare"},
+            "sast": {"prepare"},
+            "sonar": {"prepare"},
+            "quality": {"lint", "sast", "sonar"},
+            "test": {"quality"},
+            "integration": {"quality"},
+            "build": {"test", "integration"},
+            "scan": {"build"},
+            "e2e": {"scan"},
+            "publish": {"backend", "frontend", "scan", "e2e"},
+            "release": {"publish"},
+        }
+        for name, required in edges.items():
+            with self.subTest(job=name):
+                needs = self.jobs[name]["needs"]
+                self.assertLessEqual(required, {needs} if isinstance(needs, str) else set(needs))
+        self.assertFalse(self.legacy.exists())
+
+    def test_required_checks_fail_on_incomplete_pipeline(self):
+        for name in ("backend", "frontend"):
+            with self.subTest(job=name):
+                job = self.jobs[name]
+                self.assertIn("always()", job["if"])
+                self.assertIn("e2e", job["needs"])
+                self.assertIn("needs.e2e.result", str(job["steps"]))
+
+    def test_secret_scanners_are_limited_to_trusted_events(self):
+        condition = self.jobs["prepare"]["outputs"]["external-scans"]
+        self.assertIn("refs/heads/main", condition)
+        self.assertIn("github.event.pull_request.head.repo.full_name == github.repository", condition)
+        for scanner in ("sast", "sonar"):
+            self.assertIn("external-scans == 'true'", self.jobs[scanner]["if"])
+        self.assertIn("EXTERNAL_SCANS", str(self.jobs["quality"]["steps"]))
+
+    def test_deploy_and_smoke_share_environment_lock(self):
+        job = self.jobs["release"]
+        self.assertIn("refs/heads/main", job["if"])
+        self.assertEqual(job["environment"], "staging")
+        self.assertFalse(job["concurrency"]["cancel-in-progress"])
+        names = [step.get("name") for step in job["steps"]]
+        self.assertLess(names.index("Deploy"), names.index("Smoke"))
+
+
+if __name__ == "__main__":
+    unittest.main()

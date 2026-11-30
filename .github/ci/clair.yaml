@@ -1,0 +1,13 @@
+http_listen_addr: 127.0.0.1:6060
+updaters:
+  # shortcut: Clair 4.9.0 can panic on OSV updates (claircore#2017), re-enable OSV after a fixed release.
+  sets: [debian]
+indexer:
+  connstring: host=127.0.0.1 port=55432 user=clair password=ci-only dbname=clair sslmode=disable
+  migrations: true
+matcher:
+  connstring: host=127.0.0.1 port=55432 user=clair password=ci-only dbname=clair sslmode=disable
+  migrations: true
+notifier:
+  connstring: host=127.0.0.1 port=55432 user=clair password=ci-only dbname=clair sslmode=disable
+  migrations: true

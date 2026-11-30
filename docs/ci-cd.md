@@ -1,0 +1,41 @@
+# GitHub Actions и staging
+
+Workflow [CI/CD](../.github/workflows/ci.yml) запускается для PR в `main`, merge queue, push в `main` и по запросу. Обязательные проверки `backend` и `frontend` отражают итог проверок до выпуска, включая Chromium E2E. Выпуск запускается только на `main`.
+
+| Этап | Что проверяется |
+| --- | --- |
+| 1. Diff и кеш | `git diff --check`, статистика изменений и кеш пакетов по версии Bun и lockfile. |
+| 2. Качество | ESLint и TypeScript обоих приложений. Solar appScreener и SonarQube Quality Gate обязательны на `main`. |
+| 3. Тесты и SCA | Backend unit-тесты, `bun audit` обоих приложений, HTTP-интеграция с отдельной базой. |
+| 4. Образы | Сборка Linux amd64, проверка Trivy и Clair, отчёты в артефактах запуска. |
+| 5. E2E и выпуск | Playwright на собранных образах, публикация в GHCR с сохранением digest и выкладка в staging. |
+| 6. Smoke | HTTP 200 на двух HTTPS-адресах и сверка образов запущенных контейнеров с digest из выпуска. |
+
+SCA, Trivy и Clair блокируют выпуск при High или Critical. Ошибки сервиса, отсутствующий отчёт и незавершённый анализ тоже блокируют выпуск. Внешние fork PR выполняют проверки без токенов внешних сервисов. Результаты Solar appScreener и SonarQube для конкретного выпуска проверяются на защищённой ветке `main` перед сборкой.
+
+## Подключение сканеров
+
+GitHub Environment `ci-scanners` допускает только ветку `main`. Начальное значение `APPSCREENER_MIN_SCORE` равно `4` из `5`, а `SONAR_PROJECT_KEY` задан как `pride`. Linux runner должен видеть оба сервиса по HTTPS.
+
+| Тип | Имена и значения |
+| --- | --- |
+| Variables | `APPSCREENER_API` — REST URL, `APPSCREENER_PROJECT` — UUID проекта SAST, `APPSCREENER_MIN_SCORE` — минимальная оценка по вашей политике. |
+| Variables | `APPSCREENER_CLI_URL` — HTTPS URL для `clt.jar` из установленной версии, `APPSCREENER_CLI_SHA256` — контрольная сумма от администратора сервиса. |
+| Secret | `APPSCREENER_TOKEN` — токен запуска сканирования и чтения результата. |
+| Variables | `SONAR_HOST_URL` — HTTPS URL, `SONAR_PROJECT_KEY` — ключ проекта с настроенным Quality Gate. |
+| Secret | `SONAR_TOKEN` — токен анализа проекта. |
+
+Интеграция Solar использует команды CLT `start`, `status` и `score`, описанные в руководстве 3.14.2. При первом прогоне сверяйте формат ответа с установленной версией. Clair запускается на runner с отдельным PostgreSQL и временным реестром. Он проверяет пакеты Debian. Обновление OSV в Clair 4.9.0 падает на текущих данных, поэтому проверка npm-пакетов проходит через Trivy и Bun audit. [Руководство Solar appScreener](https://rt-solar.ru/upload/documents/appscreener/solar-appscreener-v-3-14-2-user-guide.pdf) · [Ошибка Claircore](https://github.com/quay/claircore/issues/2017)
+
+Для проверок внутренних PR создайте отдельное окружение `ci-scanners-pr` с подтверждением от ревьюера и доступом для `refs/pull/*/merge`. Настройте те же ключи с отдельными токенами и отдельным проектом Solar. Убедитесь, что редакция SonarQube поддерживает анализ PR, затем включите переменную репозитория `ENABLE_PR_SCANS=true`. [SonarQube и GitHub Actions](https://docs.sonarsource.com/sonarqube-server/2025.4/devops-platform-integration/github-integration/adding-analysis-to-github-actions-workflow)
+
+## Подготовка staging
+
+1. На Linux amd64 VPS подготовьте Docker Engine и Compose v2 с поддержкой `up --wait`. Скопируйте [deploy/compose.yaml](../deploy/compose.yaml) в каталог выкладки и создайте рядом `staging.env` на основе [примера](../deploy/staging.env.example). Установите права `0600` на файл. Пользователю выкладки нужны доступ к Docker и право записи в каталог. Для закрытых пакетов настройте вход в GHCR на сервере с правом чтения.
+2. Настройте TLS-прокси на loopback-порты `3000` и `9000`. Проверьте, что корневая страница фронтенда и `/health` backend открываются по HTTPS. Укажите фактические origin в `STORE_CORS`, `ADMIN_CORS` и `AUTH_CORS`. В примере `sslmode=disable` применяется к PostgreSQL в закрытой сети Compose. Для внешней базы используйте её настройки TLS.
+3. GitHub Environment `staging` допускает только ветку `main`. Начальные значения `STAGING_USER` и `STAGING_PATH` — `pride-deploy` и `/opt/pride-staging`. Добавьте `STAGING_HOST`, `STAGING_FRONTEND_URL`, `STAGING_BACKEND_HEALTH_URL` и секреты `STAGING_SSH_KEY`, `STAGING_KNOWN_HOSTS`. Сверьте ключ хоста через доверенный канал. SSH использует порт 22.
+4. Запустите workflow для актуального `main`. Перед миграцией он сохраняет дамп PostgreSQL в `backups/` на VPS. Проверьте свободное место, правила хранения дампов и восстановление на отдельной базе до первого выпуска. При изменении схемы выясните её совместимость с предыдущими образами перед откатом. Для ручного отката используйте предыдущие digest и сначала проверьте совместимость с текущей схемой.
+
+## Локальная проверка workflow
+
+Из корня запустите `actionlint .github/workflows/ci.yml` и `python .github/ci/test_pipeline.py` с установленным PyYAML. Сборки можно проверить командами `docker build backend` и `docker build frontend`. В CI оба образа передаются между задачами как OCI-архивы.
