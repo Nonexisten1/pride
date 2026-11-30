@@ -1,0 +1,80 @@
+name: Backend integration
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backend-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      COMPOSE_PROJECT_NAME: pride-ci
+      POSTGRES_USER: pride
+      POSTGRES_DB: pride
+      POSTGRES_PASSWORD: pride-ci
+      DATABASE_URL: postgres://pride:pride-ci@127.0.0.1:15433/pride
+      REDIS_URL: redis://127.0.0.1:6380
+      JWT_SECRET: ci-only-jwt-key-for-medusa-integration
+      COOKIE_SECRET: ci-only-cookie-key-for-medusa-integration
+      STORE_CORS: http://127.0.0.1:3000
+      ADMIN_CORS: http://127.0.0.1:9000
+      AUTH_CORS: http://127.0.0.1:9000,http://127.0.0.1:3000
+      LOCAL_HTTP: 'true'
+      MEDUSA_DISABLE_TELEMETRY: 'true'
+      SMOKE_ADMIN_EMAIL: ci-admin@example.test
+      SMOKE_ADMIN_PASSWORD: ci-only-admin-password
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.4'
+      - run: bun install --frozen-lockfile
+      - name: Start PostgreSQL and Dragonfly
+        run: docker compose up -d --wait --wait-timeout 120 postgres dragonfly
+      - name: Migrate and prepare test data
+        env:
+          ADMISSION_FIXTURE_PATH: ${{ runner.temp }}/admission-fixtures.json
+        run: |
+          touch .env
+          bun run db:migrate
+          SEED_DEMO=true bun run seed
+          SEED_DEMO=true bun run seed
+          bun run admin:create -e "$SMOKE_ADMIN_EMAIL" -p "$SMOKE_ADMIN_PASSWORD"
+          bun run portal:admin
+          bun run test:admission:setup
+      - name: Run HTTP integration tests
+        env:
+          ADMISSION_FIXTURE_PATH: ${{ runner.temp }}/admission-fixtures.json
+        run: |
+          bun run dev > "$RUNNER_TEMP/medusa.log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          curl --fail --silent --show-error --retry 90 --retry-all-errors --retry-delay 2 \
+            --max-time 5 --retry-max-time 180 --output /dev/null http://127.0.0.1:9000/health
+          bun run test:smoke
+          bun run test:admission
+      - name: Show service logs on failure
+        if: failure()
+        run: |
+          if [[ -f "$RUNNER_TEMP/medusa.log" ]]; then
+            tail -n 150 "$RUNNER_TEMP/medusa.log"
+          fi
+          docker compose logs --tail 50 postgres dragonfly
+      - name: Remove test services and volumes
+        if: always()
+        run: docker compose down --volumes
