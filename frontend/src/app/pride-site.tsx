@@ -1,0 +1,31 @@
+import Image from "next/image"
+import Link from "next/link"
+import localFont from "next/font/local"
+import type { ReactNode } from "react"
+import "./home.css"
+
+const inter = localFont({ src: "../../public/pride-home/inter.ttf", weight: "100 900", variable: "--home-inter" })
+const playfair = localFont({ src: "../../public/pride-home/playfair.ttf", weight: "400 900", variable: "--home-playfair" })
+const ptSans = localFont({ src: "../../public/pride-home/pt-sans.ttf", variable: "--home-pt-sans" })
+export const prideAssets = "/pride-home/"
+
+export function PrideSite({ children, catalog = false }: { children: ReactNode; catalog?: boolean }) {
+  return <div className={`pride-home ${catalog ? "pride-catalog" : ""} ${inter.variable} ${playfair.variable} ${ptSans.variable}`}>
+    <header className="pride-top">
+      <nav className="pride-wrap pride-nav" aria-label="Главное меню">
+        <a className="pride-nav-contacts" href={catalog ? "/#contacts" : "#contacts"}>Контакты <Image src={prideAssets + "imgIcon.svg"} alt="" width={9} height={5} /></a>
+        <Link className="pride-nav-logo" href="/" aria-label="Pride — главная">
+          <Image src={prideAssets + "imgEllipse10.svg"} alt="" width={72} height={71} />
+          <Image src={prideAssets + "imgVector2.svg"} alt="" width={62} height={53} />
+        </Link>
+        <Link className="pride-account" href="/login">Личный кабинет <Image src={prideAssets + "imgGroup8.svg"} alt="" width={28} height={28} /></Link>
+      </nav>
+    </header>
+    {children}
+    <footer className="pride-footer">
+      <div className="pride-wrap pride-footer-row"><p>Все права защищены</p><p>вКонтакте　 youtube　 rutube　 ЯДзен</p></div>
+      <Image src={prideAssets + "imgPrideLogo014.png"} alt="Pride" width={150} height={127} />
+      <p>Пользовательское соглашение</p>
+    </footer>
+  </div>
+}

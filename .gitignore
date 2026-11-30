@@ -1,0 +1,22 @@
+node_modules/
+.tools/
+.medusa/
+.cache/
+coverage/
+*.log
+.env
+.env.*
+!.env.example
+.next/
+*.tsbuildinfo
+frontend/next-env.d.ts
+
+# Local tooling and browser captures
+/.agents/
+/.codex/
+/.playwright-cli/
+/figma-console-mcp-1.46.0/
+/skills-lock.json
+
+# Local test uploads
+/backend/static/1795270*.jpg

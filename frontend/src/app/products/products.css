@@ -1,0 +1,55 @@
+.pride-products { padding-top: 67px; padding-bottom: 66px; }
+.pride-products h1 { font: 500 32px var(--home-playfair), serif; }
+.pride-product-breadcrumbs { display: flex; align-items: center; gap: 8px; margin-top: 68px; font-size: 16px; }
+.pride-product-categories {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 32px;
+  margin: 21px 0 40px;
+  padding-bottom: 32px;
+  background: url("/pride-catalog/imgVector3.svg") bottom / 100% 1px no-repeat;
+  font-size: 20px;
+  line-height: 1.2;
+}
+.pride-product-categories strong { font-weight: 600; }
+.pride-product-grid { position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 30px 13px; }
+.pride-product-photo { position: relative; aspect-ratio: 290 / 400; overflow: hidden; background: #f2f2f2; }
+.pride-product-photo .pride-product-image { object-fit: cover; }
+.pride-product-hover { display: none; }
+@media (hover: hover) {
+  .pride-product-hover {
+    display: block;
+    position: absolute;
+    top: -.5%;
+    left: -2.414%;
+    width: 104.828%;
+    height: 101.25%;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--pride-motion) ease-out;
+  }
+  .pride-product-photo:hover .pride-product-hover { opacity: 1; }
+}
+.pride-product-mark { position: absolute; inset: 13px 16px auto auto; }
+.pride-product-copy { min-height: 90px; padding: 21px 0 12px; }
+.pride-product-copy h2 { font: 600 16px/20px var(--home-playfair), serif; }
+.pride-product-copy p { margin-top: 2px; font: 11px/1.39 var(--home-inter), sans-serif; }
+.pride-product-decoration { position: absolute; top: 533px; left: calc(100% + 18px); display: grid; place-items: center; }
+.pride-product-decoration img { grid-area: 1 / 1; }
+.pride-catalog .pride-footer { min-height: 285px; padding-top: 36px; }
+.pride-catalog .pride-footer img { margin-top: 19px; margin-bottom: 30px; }
+
+@media (max-width: 1290px) {
+  .pride-product-decoration { display: none; }
+}
+@media (max-width: 960px) {
+  .pride-product-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 620px) {
+  .pride-products { padding-block: 34px; }
+  .pride-product-breadcrumbs { margin-top: 30px; }
+  .pride-product-categories { font-size: 16px; }
+  .pride-product-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 12px; }
+  .pride-product-copy { padding-top: 12px; }
+  .pride-product-mark { inset: 8px 8px auto auto; width: 26px; height: auto; }
+}

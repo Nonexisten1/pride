@@ -1,0 +1,226 @@
+import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
+import { ContainerRegistrationKeys, MedusaError, ModulesSdkUtils } from "@medusajs/framework/utils"
+import { z } from "@medusajs/framework/zod"
+import { customerCompany, actor, admission, checkLock, invalid, locked, parse } from "./admission"
+import { assignedManager, orderNoticeText } from "./order-requests"
+
+import { isXlsx, xlsxContentType } from "./chat-xlsx"
+
+const orderId = z.string().min(1).max(100)
+const messageText = z.string().trim().max(2000).refine(value => !/[\u0000\uD800-\uDFFF]/u.test(value))
+const messageSchema = z.object({
+  request_id: z.string().uuid(),
+  order_id: orderId.optional(),
+  text: messageText.refine(value => value.length > 0),
+}).strict()
+const maxAttachmentBytes = 1024 * 1024
+const maxImageSide = 4096
+const attachmentSchema = messageSchema.extend({
+  text: messageText.default(""),
+  filename: z.string().trim().max(160).regex(/^[^/\\:\p{C}]+\.(?:pdf|jpe?g|png|xlsx)$/iu),
+  content_base64: z.string().min(1).max(Math.ceil(maxAttachmentBytes / 3) * 4),
+})
+const downloadSchema = z.object({ message_id: z.string().min(1).max(100) }).strict()
+const listSchema = z.object({
+  order_id: orderId.optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(30),
+  offset: z.coerce.number().int().min(0).max(100000).default(0),
+}).strict()
+
+async function chatParticipant(req: MedusaRequest, staff: boolean) {
+  if (staff) {
+    const companyId = req.params.id
+    const manager = await assignedManager(req, companyId)
+    return { company_id: companyId, actor_id: manager.user_id, sender_type: "manager" as const }
+  }
+  const company = await customerCompany(req)
+  return { company_id: company.id, actor_id: actor(req).actor_id, sender_type: "customer" as const }
+}
+
+async function checkOrder(req: MedusaRequest, companyId: string, id?: string) {
+  if (!id) return
+  const [order] = await admission(req.scope).listOrderRequests({ id, company_id: companyId }, { take: 1 })
+  if (!order) throw new MedusaError(MedusaError.Types.NOT_FOUND, "Order not found")
+}
+
+type FeedRow = {
+  id: string
+  kind: "text" | "attachment" | "status" | "documents_sent"
+  order_id: string | null
+  actor_id: string | null
+  sender_type: "customer" | "manager" | "system"
+  text: string | null
+  created_at: Date
+  status: "confirmed" | "paid" | "shipped" | null
+  attachment_name: string | null
+  attachment_size: number | null
+}
+
+function attachmentContentType(filename: string) {
+  switch (filename.slice(filename.lastIndexOf(".") + 1).toLowerCase()) {
+    case "pdf": return "application/pdf"
+    case "jpg":
+    case "jpeg": return "image/jpeg"
+    case "png": return "image/png"
+    case "xlsx": return xlsxContentType
+  }
+}
+
+function attachmentMetadata(filename: string | null, size: number | null) {
+  if (!filename || size === null) return {}
+  return { attachment: { filename, size, content_type: attachmentContentType(filename) } }
+}
+
+export async function listChat(req: MedusaRequest, staff: boolean) {
+  const participant = await chatParticipant(req, staff)
+  const { limit, offset, order_id } = parse(listSchema, req.query)
+  await checkOrder(req, participant.company_id, order_id)
+  const db = req.scope.resolve<ReturnType<typeof ModulesSdkUtils.createPgConnection>>(ContainerRegistrationKeys.PG_CONNECTION)
+  const { rows } = await db.raw<{ rows: FeedRow[] }>(`
+    WITH scope AS (SELECT ?::text AS company_id, ?::text AS order_id)
+    SELECT messages.* FROM (
+      SELECT message.id, CASE WHEN message.attachment_name IS NULL THEN 'text' ELSE 'attachment' END AS kind,
+             message.order_id, message.actor_id, message.sender_type, message.text, message.created_at,
+             NULL::text AS status, message.attachment_name, message.attachment_size
+      FROM portal_chat_message message CROSS JOIN scope
+      WHERE message.company_id = scope.company_id AND message.deleted_at IS NULL
+        AND (scope.order_id IS NULL OR message.order_id = scope.order_id)
+      UNION ALL
+      SELECT orders.id || ':' || notice.event, CASE WHEN notice.event = 'documents_sent' THEN 'documents_sent' ELSE 'status' END,
+             orders.id, notice.actor_id, 'system', NULL::text, notice.created_at,
+             NULLIF(notice.event, 'documents_sent'), NULL::text, NULL::integer
+      FROM portal_order_request orders CROSS JOIN scope
+      CROSS JOIN LATERAL (VALUES
+        ('confirmed', orders.confirmed_by, orders.confirmed_at),
+        ('paid', orders.paid_by, orders.paid_at),
+        ('shipped', orders.shipped_by, orders.shipped_at),
+        ('documents_sent', orders.documents_sent_by, orders.documents_sent_at)
+      ) AS notice(event, actor_id, created_at)
+      WHERE orders.company_id = scope.company_id AND orders.deleted_at IS NULL AND notice.created_at IS NOT NULL
+        AND (scope.order_id IS NULL OR orders.id = scope.order_id)
+    ) AS messages
+    ORDER BY created_at DESC, id DESC
+    LIMIT ? OFFSET ?
+  `, [participant.company_id, order_id ?? null, limit + 1, offset])
+
+  return { messages: rows.slice(0, limit).map(({ attachment_name, attachment_size, ...row }) => ({
+    ...row, text: row.text ?? orderNoticeText(row.order_id!, row.status),
+    ...attachmentMetadata(attachment_name, attachment_size),
+  })), limit, offset, has_more: rows.length > limit }
+}
+
+function allowedImageSize(width: number, height: number) {
+  return width > 0 && width <= maxImageSide && height > 0 && height <= maxImageSide
+}
+
+const pngSignatureAndHeader = Buffer.from("89504e470d0a1a0a0000000d49484452", "hex")
+const jpegSofMarkers = new Set([0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf])
+
+function isBoundedPng(bytes: Buffer) {
+  if (bytes.length < 45 || !bytes.subarray(0, 16).equals(pngSignatureAndHeader) ||
+      !allowedImageSize(bytes.readUInt32BE(16), bytes.readUInt32BE(20))) return false
+
+  let hasImageData = false
+  for (let offset = 33; offset + 12 <= bytes.length;) {
+    const size = bytes.readUInt32BE(offset)
+    const end = offset + 12 + size
+    if (end > bytes.length) return false
+    const type = bytes.toString("latin1", offset + 4, offset + 8)
+    if (type === "IEND") return hasImageData && size === 0 && end === bytes.length
+    if (type === "IDAT" && size > 0) hasImageData = true
+    offset = end
+  }
+  return false
+}
+
+function isBoundedJpeg(bytes: Buffer) {
+  if (bytes.length < 4 || bytes.readUInt16BE(0) !== 0xffd8 || bytes.readUInt16BE(bytes.length - 2) !== 0xffd9) return false
+
+  let hasFrame = false
+  for (let offset = 2; offset < bytes.length - 2;) {
+    if (bytes[offset++] !== 0xff) return false
+    while (bytes[offset] === 0xff) offset++
+    const marker = bytes[offset++]
+    if (offset + 2 > bytes.length - 2 || marker < 0xc0 || (marker >= 0xd0 && marker <= 0xd9)) return false
+    const size = bytes.readUInt16BE(offset)
+    const end = offset + size
+    if (size < 2 || end > bytes.length - 2) return false
+    if (jpegSofMarkers.has(marker)) {
+      if (size < 11 || size !== 8 + 3 * bytes[offset + 7] ||
+          !allowedImageSize(bytes.readUInt16BE(offset + 5), bytes.readUInt16BE(offset + 3))) return false
+      hasFrame = true
+    }
+    if (marker === 0xda) {
+      return hasFrame && size >= 8 && size === 6 + 2 * bytes[offset + 2] && end < bytes.length - 2
+    }
+    offset = end
+  }
+  return false
+}
+
+// shortcut: check file structure and dimensions without decoding or scanning, revisit for inline previews or production uploads.
+async function matchesAttachmentType(bytes: Buffer, type: ReturnType<typeof attachmentContentType>) {
+  if (type === xlsxContentType) return isXlsx(bytes)
+  if (type === "image/png") return isBoundedPng(bytes)
+  if (type === "image/jpeg") return isBoundedJpeg(bytes)
+  return type === "application/pdf" && /^%PDF-(?:1\.[0-7]|2\.0)[\r\n]/.test(bytes.subarray(0, 10).toString("latin1")) &&
+    /%%EOF[\t\n\f\r ]*$/.test(bytes.subarray(-1024).toString("latin1"))
+}
+
+async function readAttachment(body: unknown) {
+  const { filename, content_base64, ...message } = parse(attachmentSchema, body)
+  const bytes = Buffer.from(content_base64, "base64")
+  if (bytes.length > maxAttachmentBytes || bytes.toString("base64") !== content_base64 ||
+      !(await matchesAttachmentType(bytes, attachmentContentType(filename)))) {
+    throw invalid("Attachment must match its PDF, JPEG, PNG or XLSX extension, fit in 1 MiB and have at most 4096 pixels per image side")
+  }
+  return { ...message, attachment_name: filename, attachment_size: bytes.length, attachment_data: content_base64 }
+}
+
+export async function sendChat(req: MedusaRequest, staff: boolean, withAttachment = false) {
+  const participant = await chatParticipant(req, staff)
+  const input = withAttachment ? await readAttachment(req.body) : {
+    ...parse(messageSchema, req.body), attachment_name: null, attachment_size: null, attachment_data: null,
+  }
+  const { attachment_name, attachment_size, attachment_data } = input
+  const order_id = input.order_id ?? null
+  return locked(req.scope, `company:${participant.company_id}`, async signal => {
+    const current = await chatParticipant(req, staff)
+    if (current.company_id !== participant.company_id || current.actor_id !== participant.actor_id) {
+      throw new MedusaError(MedusaError.Types.FORBIDDEN, "Chat participant changed")
+    }
+    const service = admission(req.scope)
+    const identity = { ...participant, request_id: input.request_id }
+    const [existing] = await service.listChatMessages(identity, { take: 1 })
+    if (existing && (existing.text !== input.text || existing.order_id !== order_id ||
+      existing.attachment_name !== attachment_name || existing.attachment_data !== attachment_data)) {
+      throw new MedusaError(MedusaError.Types.CONFLICT, "Message request ID already used")
+    }
+    if (!existing) await checkOrder(req, participant.company_id, input.order_id)
+    checkLock(signal)
+    const saved = existing ?? await service.createChatMessages({ ...identity, order_id, text: input.text,
+      attachment_name, attachment_size, attachment_data })
+    const { id, actor_id, sender_type, text, created_at } = saved
+    return { created: !existing, message: {
+      id, order_id, actor_id, sender_type, text, created_at, kind: attachment_name ? "attachment" : "text", status: null,
+      ...attachmentMetadata(attachment_name, attachment_size),
+    } }
+  })
+}
+
+export async function downloadChatAttachment(req: MedusaRequest, res: MedusaResponse, staff: boolean) {
+  res.setHeader("Cache-Control", "no-store")
+  const participant = await chatParticipant(req, staff)
+  const { message_id } = parse(downloadSchema, req.query)
+  const [message] = await admission(req.scope).listChatMessages({ id: message_id, company_id: participant.company_id },
+    { take: 1, select: ["attachment_name", "attachment_data"] })
+  const contentType = message?.attachment_name ? attachmentContentType(message.attachment_name) : undefined
+  if (!contentType || !message?.attachment_name || !message.attachment_data) {
+    throw new MedusaError(MedusaError.Types.NOT_FOUND, "Attachment not found")
+  }
+  const filename = encodeURIComponent(message.attachment_name).replace(/['()*]/g,
+    char => `%${char.charCodeAt(0).toString(16).toUpperCase()}`)
+  res.setHeader("Content-Disposition", `attachment; filename="attachment.${contentType === xlsxContentType ? "xlsx" : contentType.split("/")[1]}"; filename*=UTF-8''${filename}`)
+  res.setHeader("X-Content-Type-Options", "nosniff")
+  res.type(contentType).send(Buffer.from(message.attachment_data, "base64"))
+}

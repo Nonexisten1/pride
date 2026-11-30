@@ -1,0 +1,71 @@
+import Link from "next/link"
+import { notFound, redirect } from "next/navigation"
+import { chatApi, chatCompanyId, chatOrderId } from "../../lib/chat"
+import type { ChatMessage } from "../../lib/chat"
+import { moscowDate } from "../../lib/orders"
+import { portal, PortalError, session } from "../../lib/portal"
+import { limit, pageOffset } from "../pagination"
+import { ChatComposer } from "./composer"
+
+export type ChatQuery = { page?: string | string[]; order_id?: string | string[] }
+const author = { customer: "Закупщик", manager: "Менеджер", system: "Портал" }
+
+export async function ChatThread({ query, company }: { query: ChatQuery; company?: string }) {
+  if (company && !chatCompanyId.test(company)) notFound()
+  const login = company ? "/staff/login" : "/login"
+  const token = await session(company ? "user" : "customer")
+  if (!token) redirect(login)
+  const order = query.order_id
+  if (order !== undefined && (typeof order !== "string" || !chatOrderId.test(order))) notFound()
+  const offset = pageOffset(query.page)
+  const path = company ? `/staff/${company}/chat` : "/chat"
+  const scope: Record<string, string> = order ? { order_id: order } : {}
+  const params = new URLSearchParams({ ...scope, limit: String(limit), offset: String(offset) })
+  let feed: { messages: ChatMessage[]; has_more: boolean } | null = null
+  try {
+    feed = await portal(`${chatApi(company)}?${params}`, { token })
+  } catch (error) {
+    if (error instanceof PortalError) {
+      if (error.status === 401 || error.status === 403 && !company) redirect(login)
+      if ([403, 404].includes(error.status)) notFound()
+      if (error.status < 500 && error.status !== 429) throw error
+    } else if (!(error instanceof TypeError) && !(error instanceof DOMException && error.name === "TimeoutError")) {
+      throw error
+    }
+  }
+  const currentPage = offset / limit + 1
+  const pageHref = (page: number) => `${path}?${new URLSearchParams({ ...scope, page: String(page) })}`
+  const back = order ? `${company ? "/staff" : ""}/orders/${order}` : company ? `/staff/${company}` : "/account"
+
+  return <>
+    <div className="flex flex-wrap gap-5">
+      <Link href={back} prefetch={false}>{order ? "К заявке" : company ? "К компании" : "Кабинет компании"}</Link>
+      {order && <Link href={path} prefetch={false}>Вся переписка компании</Link>}
+    </div>
+    <h1 className="mt-4">{order ? "Переписка по заявке" : "Переписка компании"}</h1>
+    <section className="panel mb-5" aria-label="История переписки">
+      {!feed ? <p role="status">Переписка временно недоступна.</p> : !feed.messages.length ? <p>На этой странице сообщений нет.</p> : <ol className="divide-y divide-[#cbd0c2]">
+        {feed.messages.slice().reverse().map(message => <li key={message.id} className="py-4">
+          <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+            <p className="font-semibold">{author[message.sender_type]}</p>
+            <time className="text-sm" dateTime={message.created_at}>{moscowDate(message.created_at)}</time>
+            {!order && message.order_id && <Link prefetch={false}
+              href={`${path}?${new URLSearchParams({ order_id: message.order_id })}`}>Переписка по заявке</Link>}
+          </div>
+          {message.text && <p className="mt-2 whitespace-pre-wrap break-words">{message.text}</p>}
+          {message.attachment && <p className="mt-2"><a href={`/chat/attachments?${new URLSearchParams({
+            message_id: message.id, ...(company && { company_id: company }),
+          })}`}>Скачать {message.attachment.filename}</a></p>}
+        </li>)}
+      </ol>}
+      {(currentPage > 1 || feed?.has_more) && <nav aria-label="Страницы переписки" className="mt-4 flex flex-wrap gap-4">
+        {currentPage > 1 && <Link href={pageHref(currentPage - 1)} prefetch={false}>Более новые</Link>}
+        <span>Страница {currentPage}</span>
+        {feed?.has_more && offset + limit <= 100000 && <Link href={pageHref(currentPage + 1)} prefetch={false}>Более ранние</Link>}
+      </nav>}
+    </section>
+    {currentPage === 1 ? <ChatComposer key={path + (order ?? "")} company={company} order={order} />
+      : <Link href={pageHref(1)} prefetch={false}>К последним сообщениям</Link>}
+  </>
+}
+

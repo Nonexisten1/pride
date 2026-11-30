@@ -1,0 +1,113 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+
+const frontend = process.env.FRONTEND_SMOKE_URL ?? "http://127.0.0.1:3000"
+const backend = process.env.BACKEND_SMOKE_URL ?? "http://127.0.0.1:9000"
+
+async function page(path, cookie) {
+  const response = await fetch(new URL(path, frontend), {
+    redirect: "manual",
+    headers: cookie ? { Cookie: cookie } : {},
+    signal: AbortSignal.timeout(20000),
+  })
+  return { status: response.status, location: response.headers.get("location"), text: await response.text() }
+}
+
+async function assertRedirect(path, login) {
+  const response = await page(path)
+  if (response.location) {
+    assert.ok([303, 307, 308].includes(response.status), path)
+    assert.equal(new URL(response.location, frontend).pathname, login, path)
+  } else {
+    // A page with a loading boundary can send the redirect after streaming begins.
+    assert.equal(response.status, 200, path)
+    assert.ok(response.text.includes(`;${login};`) && response.text.includes("NEXT_REDIRECT"), path)
+  }
+}
+
+async function cookieFor(role, email, password) {
+  const response = await fetch(new URL(`/auth/${role}/emailpass`, backend), {
+    method: "POST",
+    redirect: "error",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, password }),
+    signal: AbortSignal.timeout(20000),
+  })
+  assert.equal(response.status, 200, `Fixture login: ${role}`)
+  const { token } = await response.json()
+  assert.ok(typeof token === "string" && token.length, "Fixture must return a token")
+  return `pride_${role}=${token}`
+}
+
+async function expectPage(path, heading, cookie) {
+  const response = await page(path, cookie)
+  assert.equal(response.status, 200, path)
+  assert.ok(response.text.includes(heading), path)
+  return response
+}
+
+test("public pages work and protected pages redirect to the correct sign-in", async () => {
+  const health = await fetch(new URL("/health", backend), { signal: AbortSignal.timeout(10000) })
+  assert.equal(health.status, 200)
+  const home = await expectPage("/", "Каталог товаров")
+  assert.ok(home.text.includes('href="/products"') && home.text.includes("https://yandex.ru/map-widget/"))
+  const products = await expectPage("/products", "Каталог товаров")
+  const catalog = []
+  let offset = 0
+  do {
+    const response = await fetch(new URL(`/portal/public-catalog?limit=100&offset=${offset}`, backend), {
+      signal: AbortSignal.timeout(10000),
+    })
+    assert.equal(response.status, 200)
+    const data = await response.json()
+    catalog.push(...data.products)
+    offset = data.next_offset
+  } while (offset !== null)
+  assert.equal((products.text.match(/class="pride-product-copy"/g) ?? []).length, catalog.length)
+  assert.equal((products.text.match(/class="pride-product-hover"/g) ?? []).length,
+    catalog.filter(product => product.images.length > 1).length)
+  for (const product of catalog) {
+    assert.ok(products.text.includes(`data-product-handle="${product.handle}"`), product.handle)
+  }
+  await expectPage("/apply", "Подключите компанию")
+  await expectPage("/login", "Вход покупателя")
+  await expectPage("/staff/login", "Вход для сотрудников")
+  for (const path of ["/account", "/catalog", "/orders", "/chat"]) await assertRedirect(path, "/login")
+  for (const path of ["/staff", "/staff/orders", "/staff/team", "/staff/statistics"]) {
+    await assertRedirect(path, "/staff/login")
+  }
+})
+
+test("administrator can open staff management and statistics", {
+  skip: !process.env.SMOKE_ADMIN_EMAIL || !process.env.SMOKE_ADMIN_PASSWORD,
+}, async () => {
+  const cookie = await cookieFor("user", process.env.SMOKE_ADMIN_EMAIL, process.env.SMOKE_ADMIN_PASSWORD)
+  const home = await expectPage("/staff", "Заявки компаний", cookie)
+  assert.ok(home.text.includes('href="/staff/team"') && home.text.includes('href="/staff/statistics"'))
+  await expectPage("/staff/team", "Портальные роли", cookie)
+  await expectPage("/staff/orders", "Заказы покупателей", cookie)
+  await expectPage("/staff/statistics?from=2026-01-01&to=2027-01-01", "Статистика менеджеров", cookie)
+  await expectPage("/staff/statistics?from=2026-02-02&to=2026-02-02", "Конец периода должен быть позже начала.", cookie)
+})
+
+test("manager can open orders while administrative pages remain closed", {
+  skip: !process.env.SMOKE_MANAGER_EMAIL || !process.env.SMOKE_MANAGER_PASSWORD,
+}, async () => {
+  const cookie = await cookieFor("user", process.env.SMOKE_MANAGER_EMAIL, process.env.SMOKE_MANAGER_PASSWORD)
+  const home = await expectPage("/staff", "Заявки компаний", cookie)
+  assert.ok(!home.text.includes('href="/staff/team"') && !home.text.includes('href="/staff/statistics"'))
+  await expectPage("/staff/orders", "Заказы покупателей", cookie)
+  assert.equal((await page("/staff/team", cookie)).status, 404)
+  assert.equal((await page("/staff/statistics", cookie)).status, 404)
+})
+
+test("approved buyer can open catalog, company orders and chat", {
+  skip: !process.env.SMOKE_BUYER_EMAIL || !process.env.SMOKE_BUYER_PASSWORD,
+}, async () => {
+  const cookie = await cookieFor("customer", process.env.SMOKE_BUYER_EMAIL, process.env.SMOKE_BUYER_PASSWORD)
+  await expectPage("/account", "Кабинет компании", cookie)
+  await expectPage("/catalog", "Каталог", cookie)
+  await expectPage("/orders", "Заявки компании", cookie)
+  await expectPage("/chat", "Переписка компании", cookie)
+})
+

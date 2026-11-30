@@ -1,0 +1,72 @@
+require("ts-node/register/transpile-only")
+const { test } = require("node:test")
+const assert = require("node:assert/strict")
+
+function request(product, query = {}, count = 1) {
+  let graphRequest
+  const req = {
+    query,
+    scope: { resolve: () => ({
+      graph: async input => {
+        graphRequest = input
+        return { data: [product], metadata: { count } }
+      },
+    }) },
+  }
+  return { req, graphRequest: () => graphRequest }
+}
+
+const readyProduct = {
+  id: "prod_sponges",
+  title: "Губки",
+  handle: "sponges",
+  description: null,
+  status: "published",
+  images: [
+    { id: "img_b", url: "https://example.com/second.jpg", rank: 2 },
+    { id: "img_a", url: "https://example.com/first.jpg", rank: 1, metadata: { alt: "Лицевая сторона" } },
+    { id: "img_unsafe", url: "javascript:void(0)", rank: 0 },
+  ],
+  variants: [{
+    id: "variant_mix",
+    sku: "MIX-BOX",
+    title: "Ассорти",
+    metadata: { items_per_pack: 3, packs_per_box: 40, private_note: "supplier" },
+    price_set: { prices: [{ currency_code: "rub", amount: 2400, rules_count: 0 }] },
+  }],
+}
+
+test("public catalog returns gallery and box contents without private prices or metadata", async () => {
+  const { GET } = require("../src/api/portal/public-catalog/route.ts")
+  const { req, graphRequest } = request(readyProduct, { handle: "sponges" })
+  let body
+  await GET(req, { json: data => { body = data } })
+  assert.deepEqual(graphRequest().filters, { status: "published", handle: "sponges" })
+  assert.deepEqual(body, {
+    products: [{
+      id: "prod_sponges", title: "Губки", handle: "sponges", description: null,
+      images: [
+        { url: "https://example.com/first.jpg", alt: "Лицевая сторона" },
+        { url: "https://example.com/second.jpg", alt: null },
+      ],
+      variants: [{
+        id: "variant_mix", title: "Ассорти", sku: "MIX-BOX",
+        items_per_pack: 3, packs_per_box: 40, items_per_box: 120,
+      }],
+    }],
+    next_offset: null,
+  })
+})
+
+test("public catalog skips incomplete products and lets the caller continue to the next page", async () => {
+  const { listPublicCatalog } = require("../src/lib/portal-catalog.ts")
+  const variant = readyProduct.variants[0]
+  for (const missing of [
+    { metadata: { items_per_pack: 3.5, packs_per_box: 40 } },
+    { price_set: undefined },
+    { sku: " " },
+  ]) {
+    const { req } = request({ ...readyProduct, variants: [{ ...variant, ...missing }] }, { limit: "1" }, 2)
+    assert.deepEqual(await listPublicCatalog(req), { products: [], next_offset: 1 })
+  }
+})

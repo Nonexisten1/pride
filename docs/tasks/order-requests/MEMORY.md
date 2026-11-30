@@ -1,0 +1,3 @@
+- 2026-11-17: Selected request submission and manager confirmation from the agreed portal workflow.
+- 2026-11-17: Docker Engine initially returned 500. After restart, both Pride services became healthy. Generated and applied additive Medusa migration twice. Typecheck, 17 unit tests and real admission/order HTTP scenario passed. Independent review found no actionable issues.
+- 2026-11-17: Backend/admin build and frozen install passed. Fixed duplicate test-product handle across runs. Both standalone HTTP suites passed and the compiled server is running on loopback port 9000.
