@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  merge_group:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.4'
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - run: bun run test
+      - run: bun run build
+        env:
+          DATABASE_URL: postgres://pride:pride-ci@127.0.0.1:15433/pride
+          REDIS_URL: redis://127.0.0.1:6380
+          JWT_SECRET: ci-only-jwt-key-for-medusa-build
+          COOKIE_SECRET: ci-only-cookie-key-for-medusa-build
+          STORE_CORS: http://127.0.0.1:3000
+          ADMIN_CORS: http://127.0.0.1:9000
+          AUTH_CORS: http://127.0.0.1:9000,http://127.0.0.1:3000
+          MEDUSA_DISABLE_TELEMETRY: 'true'
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.4'
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - run: bun run build
