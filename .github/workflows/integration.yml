@@ -31,6 +31,7 @@ jobs:
       AUTH_CORS: http://127.0.0.1:9000,http://127.0.0.1:3000
       LOCAL_HTTP: 'true'
       MEDUSA_DISABLE_TELEMETRY: 'true'
+      MEDUSA_URL: http://127.0.0.1:9000
       SMOKE_ADMIN_EMAIL: ci-admin@example.test
       SMOKE_ADMIN_PASSWORD: ci-only-admin-password
     steps:
@@ -44,6 +45,11 @@ jobs:
         with:
           bun-version: '1.4.4'
       - run: bun install --frozen-lockfile
+      - name: Install and build frontend
+        working-directory: frontend
+        run: |
+          bun install --frozen-lockfile
+          bun run build
       - name: Start PostgreSQL and Dragonfly
         run: docker compose up -d --wait --wait-timeout 120 postgres dragonfly
       - name: Migrate and prepare test data
@@ -57,23 +63,30 @@ jobs:
           bun run admin:create -e "$SMOKE_ADMIN_EMAIL" -p "$SMOKE_ADMIN_PASSWORD"
           bun run portal:admin
           bun run test:admission:setup
-      - name: Run HTTP integration tests
+      - name: Run backend integration and frontend smoke tests
         env:
           ADMISSION_FIXTURE_PATH: ${{ runner.temp }}/admission-fixtures.json
         run: |
           bun run dev > "$RUNNER_TEMP/medusa.log" 2>&1 &
-          server_pid=$!
-          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          backend_pid=$!
+          (cd ../frontend && exec bun run start --hostname 127.0.0.1) > "$RUNNER_TEMP/next.log" 2>&1 &
+          frontend_pid=$!
+          trap 'kill "$backend_pid" "$frontend_pid" 2>/dev/null || true' EXIT
           curl --fail --silent --show-error --retry 90 --retry-all-errors --retry-delay 2 \
             --max-time 5 --retry-max-time 180 --output /dev/null http://127.0.0.1:9000/health
+          curl --fail --silent --show-error --retry 30 --retry-all-errors --retry-delay 2 \
+            --max-time 5 --retry-max-time 60 --output /dev/null http://127.0.0.1:3000/
           bun run test:smoke
           bun run test:admission
+          (cd ../frontend && FRONTEND_SMOKE_FIXTURE_PATH="$ADMISSION_FIXTURE_PATH" bun run test:smoke)
       - name: Show service logs on failure
         if: failure()
         run: |
-          if [[ -f "$RUNNER_TEMP/medusa.log" ]]; then
-            tail -n 150 "$RUNNER_TEMP/medusa.log"
-          fi
+          for log in "$RUNNER_TEMP/medusa.log" "$RUNNER_TEMP/next.log"; do
+            if [[ -f "$log" ]]; then
+              tail -n 150 "$log"
+            fi
+          done
           docker compose logs --tail 50 postgres dragonfly
       - name: Remove test services and volumes
         if: always()
