@@ -98,27 +98,29 @@ jobs:
           bun run typecheck
 
   sast:
-    name: 2 · Solar appScreener SAST
+    name: 2 · CodeQL SAST
     needs: prepare
-    if: needs.prepare.outputs.external-scans == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
-    environment: ${{ github.ref == 'refs/heads/main' && 'ci-scanners' || 'ci-scanners-pr' }}
-    concurrency:
-      group: solar-appscreener-main
-      cancel-in-progress: false
+    permissions:
+      contents: read
+      security-events: write
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - run: bash .github/ci/appscreener.sh
-        env:
-          APPSCREENER_API: ${{ vars.APPSCREENER_API }}
-          APPSCREENER_CLI_URL: ${{ vars.APPSCREENER_CLI_URL }}
-          APPSCREENER_CLI_SHA256: ${{ vars.APPSCREENER_CLI_SHA256 }}
-          APPSCREENER_PROJECT: ${{ vars.APPSCREENER_PROJECT }}
-          APPSCREENER_MIN_SCORE: ${{ vars.APPSCREENER_MIN_SCORE }}
-          APPSCREENER_TOKEN: ${{ secrets.APPSCREENER_TOKEN }}
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: javascript-typescript
+          build-mode: none
+          queries: security-extended
+      - uses: github/codeql-action/analyze@v4
+        with:
+          category: /language:javascript-typescript
+          output: ${{ runner.temp }}/codeql-results
+      - name: Reject High and Critical findings
+        if: github.ref == 'refs/heads/main' || github.event_name == 'merge_group'
+        run: python3 .github/ci/codeql_gate.py "${{ runner.temp }}/codeql-results"
 
   sonar:
     name: 2 · SonarQube
@@ -173,18 +175,18 @@ jobs:
           SONAR: ${{ needs.sonar.result }}
           EXTERNAL_SCANS: ${{ needs.prepare.outputs.external-scans }}
         run: |
-          [[ "$LINT" == success ]]
+          [[ "$LINT" == success && "$SAST" == success ]]
           if [[ "$EXTERNAL_SCANS" == true ]]; then
-            [[ "$SAST" == success && "$SONAR" == success ]]
+            [[ "$SONAR" == success ]]
           else
-            [[ "$SAST" == skipped && "$SONAR" == skipped ]]
-            echo 'Solar appScreener and SonarQube are unavailable for this event.' >> "$GITHUB_STEP_SUMMARY"
+            [[ "$SONAR" == skipped ]]
+            echo 'SonarQube is unavailable for this event.' >> "$GITHUB_STEP_SUMMARY"
           fi
 
   test:
     name: 3 · Unit and SCA (${{ matrix.component }})
     needs: [prepare, quality]
-    # Optional scanners can be skipped on PRs. Check the jobs that this stage needs directly.
+    # SonarQube can be skipped on PRs. Check the jobs that this stage needs directly.
     if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.quality.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10

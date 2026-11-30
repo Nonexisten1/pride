@@ -5,31 +5,30 @@ Workflow [CI/CD](../.github/workflows/ci.yml) запускается для PR �
 | Этап | Что проверяется |
 | --- | --- |
 | 1. Diff и кеш | `git diff --check`, статистика изменений и кеш пакетов по версии Bun и lockfile. |
-| 2. Качество | ESLint и TypeScript обоих приложений. Solar appScreener и SonarQube Quality Gate обязательны на `main`. |
+| 2. Качество | ESLint, TypeScript и CodeQL для обоих приложений. SonarQube Quality Gate обязателен на `main`. |
 | 3. Тесты и SCA | Backend unit-тесты, `bun audit` обоих приложений, HTTP-интеграция с отдельной базой. |
 | 4. Образы | Сборка Linux amd64, проверка Trivy и Clair, отчёты в артефактах запуска. |
 | 5. E2E и выпуск | Playwright на собранных образах, публикация в GHCR с сохранением digest и выкладка в staging. |
 | 6. Smoke | HTTP 200 на двух HTTPS-адресах и сверка образов запущенных контейнеров с digest из выпуска. |
 
-SCA, Trivy и Clair блокируют выпуск при High или Critical. Ошибки сервиса, отсутствующий отчёт и незавершённый анализ тоже блокируют выпуск. Внешние fork PR выполняют проверки без токенов внешних сервисов. Результаты Solar appScreener и SonarQube для конкретного выпуска проверяются на защищённой ветке `main` перед сборкой.
+CodeQL, SCA, Trivy и Clair блокируют выпуск при High или Critical. Ошибка сканирования или отсутствие отчёта тоже блокируют выпуск. CodeQL и SonarQube проверяются на `main` перед сборкой. Для PR правило GitHub Code Scanning блокирует слияние в `main` при новых High или Critical. В очереди слияния workflow проверяет порог CodeQL на всём объединённом коммите.
 
 ## Подключение сканеров
 
-GitHub Environment `ci-scanners` допускает только ветку `main`. Начальное значение `APPSCREENER_MIN_SCORE` равно `4` из `5`. Linux runner должен видеть оба сервиса по HTTPS.
+CodeQL использует встроенный токен GitHub Actions с правом `security-events: write` только в задаче SAST. Анализ выполняется и для PR из форков. Результаты доступны в **Security → Code scanning**. Для этого workflow используется расширенная конфигурация CodeQL. Если включена настройка **Default setup**, переключите её на **Advanced**. Для ветки `main` правило **Require code scanning results** требует CodeQL с порогом **High or higher** для security alerts и **None** для остальных alerts. [Настройка CodeQL](https://docs.github.com/en/code-security/how-tos/find-and-fix-code-vulnerabilities/configure-code-scanning/configuring-advanced-setup-for-code-scanning) · [Правило слияния](https://docs.github.com/en/code-security/how-tos/find-and-fix-code-vulnerabilities/manage-your-configuration/set-merge-protection)
+
+Настройки SonarQube хранятся в GitHub Environment `ci-scanners`, доступном только для ветки `main`.
 
 | Тип | Имена и значения |
 | --- | --- |
-| Variables | `APPSCREENER_API` — REST URL, `APPSCREENER_PROJECT` — UUID проекта SAST, `APPSCREENER_MIN_SCORE` — минимальная оценка по вашей политике. |
-| Variables | `APPSCREENER_CLI_URL` — HTTPS URL для `clt.jar` из установленной версии, `APPSCREENER_CLI_SHA256` — контрольная сумма от администратора сервиса. |
-| Secret | `APPSCREENER_TOKEN` — токен запуска сканирования и чтения результата. |
 | Variables | `SONAR_HOST_URL` — HTTPS URL, `SONAR_PROJECT_KEY` — ключ проекта с настроенным Quality Gate, `SONAR_ORGANIZATION` — ключ организации для SonarQube Cloud. |
 | Secret | `SONAR_TOKEN` — токен анализа проекта. |
 
 Для SonarQube Cloud Pride используются `https://sonarcloud.io`, проект `Nonexisten1_pride` и организация `nonexisten1`. Переключите **Automatic Analysis** в **Off** в настройках **Analysis Method** проекта, чтобы анализ выполнялся из GitHub Actions. [Инструкция SonarQube Cloud](https://docs.sonarsource.com/sonarqube-cloud/getting-started/github)
 
-Интеграция Solar использует команды CLT `start`, `status` и `score`, описанные в руководстве 3.14.2. При первом прогоне сверяйте формат ответа с установленной версией. Clair запускается на runner с отдельным PostgreSQL и временным реестром. Он проверяет пакеты Debian. Обновление OSV в Clair 4.9.0 падает на текущих данных, поэтому проверка npm-пакетов проходит через Trivy и Bun audit. [Руководство Solar appScreener](https://rt-solar.ru/upload/documents/appscreener/solar-appscreener-v-3-14-2-user-guide.pdf) · [Ошибка Claircore](https://github.com/quay/claircore/issues/2017)
+Clair запускается на runner с отдельным PostgreSQL и временным реестром. Он проверяет пакеты Debian. Обновление OSV в Clair 4.9.0 падает на текущих данных, поэтому проверка npm-пакетов проходит через Trivy и Bun audit. [Ошибка Claircore](https://github.com/quay/claircore/issues/2017)
 
-Для проверок внутренних PR создайте отдельное окружение `ci-scanners-pr` с подтверждением от ревьюера и доступом для `refs/pull/*/merge`. Настройте те же ключи с отдельными токенами и отдельным проектом Solar. Убедитесь, что редакция SonarQube поддерживает анализ PR, затем включите переменную репозитория `ENABLE_PR_SCANS=true`. [SonarQube и GitHub Actions](https://docs.sonarsource.com/sonarqube-server/2025.4/devops-platform-integration/github-integration/adding-analysis-to-github-actions-workflow)
+Для проверок SonarQube во внутренних PR создайте отдельное окружение `ci-scanners-pr` с подтверждением от ревьюера и доступом для `refs/pull/*/merge`. Задайте настройки SonarQube и отдельный токен. Убедитесь, что редакция SonarQube поддерживает анализ PR, затем включите переменную репозитория `ENABLE_PR_SCANS=true`. [SonarQube и GitHub Actions](https://docs.sonarsource.com/sonarqube-server/2025.4/devops-platform-integration/github-integration/adding-analysis-to-github-actions-workflow)
 
 ## Подготовка staging
 

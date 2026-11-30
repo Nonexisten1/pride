@@ -1,9 +1,13 @@
 """Check the CI graph with Python 3 and PyYAML from the repository root."""
 
+import json
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 
 import yaml
+
+from codeql_gate import blocking_rules
 
 
 class PipelineTest(unittest.TestCase):
@@ -46,9 +50,24 @@ class PipelineTest(unittest.TestCase):
         condition = self.jobs["prepare"]["outputs"]["external-scans"]
         self.assertIn("refs/heads/main", condition)
         self.assertIn("github.event.pull_request.head.repo.full_name == github.repository", condition)
-        for scanner in ("sast", "sonar"):
-            self.assertIn("external-scans == 'true'", self.jobs[scanner]["if"])
+        self.assertIn("external-scans == 'true'", self.jobs["sonar"]["if"])
         self.assertIn("EXTERNAL_SCANS", str(self.jobs["quality"]["steps"]))
+
+    def test_codeql_is_required_without_scanner_credentials(self):
+        sast = self.jobs["sast"]
+        self.assertNotIn("if", sast)
+        self.assertNotIn("environment", sast)
+        self.assertNotIn("secrets.", str(sast))
+        self.assertEqual(sast["permissions"], {"contents": "read", "security-events": "write"})
+        steps = sast["steps"]
+        init = next(step for step in steps if step.get("uses", "").startswith("github/codeql-action/init@"))
+        analyze = next(step for step in steps if step.get("uses", "").startswith("github/codeql-action/analyze@"))
+        gate = next(step for step in steps if step.get("name") == "Reject High and Critical findings")
+        self.assertEqual(init["with"]["languages"], "javascript-typescript")
+        self.assertIn("refs/heads/main", gate["if"])
+        self.assertIn("github.event_name == 'merge_group'", gate["if"])
+        self.assertIn(analyze["with"]["output"], gate["run"])
+        self.assertIn('[[ "$LINT" == success && "$SAST" == success ]]', str(self.jobs["quality"]["steps"][0]["run"]))
 
     def test_pr_stages_check_direct_dependencies_after_optional_scans(self):
         for name in ("test", "integration", "build", "scan", "e2e"):
@@ -78,6 +97,32 @@ class PipelineTest(unittest.TestCase):
         self.assertFalse(job["concurrency"]["cancel-in-progress"])
         names = [step.get("name") for step in job["steps"]]
         self.assertLess(names.index("Deploy"), names.index("Smoke"))
+
+    def test_codeql_release_gate_uses_sarif_security_scores(self):
+        rules = [
+            {"id": "medium", "properties": {"security-severity": "6.9"}},
+            {"id": "high", "properties": {"security-severity": "7.0"}},
+            {"id": "critical", "properties": {"security-severity": "9.8"}},
+            {"id": "quality", "properties": {"problem.severity": "error"}},
+        ]
+        run = {
+            "tool": {"driver": {"rules": rules[:2]}, "extensions": [{"rules": rules[2:]}]},
+            "results": [],
+        }
+        with TemporaryDirectory() as temp_dir:
+            directory = Path(temp_dir)
+            report = directory / "javascript.sarif"
+            with self.assertRaisesRegex(ValueError, "did not produce"):
+                blocking_rules(directory)
+            for rule_ids, expected in (
+                ([], set()),
+                (["medium", "quality"], set()),
+                (["medium", "high", "critical", "quality"], {"high", "critical"}),
+            ):
+                with self.subTest(rule_ids=rule_ids):
+                    run["results"] = [{"ruleId": rule_id} for rule_id in rule_ids]
+                    report.write_text(json.dumps({"runs": [run]}), encoding="utf-8")
+                    self.assertEqual(blocking_rules(directory), expected)
 
 
 if __name__ == "__main__":
