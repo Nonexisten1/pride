@@ -149,6 +149,21 @@ bun run start
 
 Из `frontend/` запустите `bun run typecheck` для проверки типов и `bun run build` для сборки. Для запуска сборки используйте `bun run start` за HTTPS, чтобы браузер принимал защищённые cookies.
 
+### Браузерный тест допуска компании
+
+Интеграционный workflow запускает этот сценарий в Chromium на временной базе. Для локального прогона запустите Medusa и Next.js с отдельной тестовой базой, подготовьте администратора портала и выполните `bun run test:admission:setup` из `backend/`.
+
+В терминале с `SMOKE_ADMIN_EMAIL` и `SMOKE_ADMIN_PASSWORD` выполните из `frontend/`:
+
+```powershell
+bun install --frozen-lockfile
+bunx playwright install --only-shell chromium
+$env:FRONTEND_SMOKE_FIXTURE_PATH = (Resolve-Path '../.tools/admission-fixtures.json').Path
+bun run test:browser
+```
+
+Для порта, отличного от 3000, задайте `FRONTEND_SMOKE_URL` с адресом локального фронтенда. Если для backend указан `ADMISSION_FIXTURE_PATH`, передайте путь к тому же файлу в `FRONTEND_SMOKE_FIXTURE_PATH`.
+
 ## Каталог покупателя
 
 В кабинете есть ссылка «Открыть каталог». Серверная страница получает опубликованные товары, варианты и цены из API каталога. Закупщик видит цены в рублях и отметку «Недоступно для заказа» у вариантов без цены. Приглашённый сотрудник с отключённым доступом переходит на вход при новом запросе каталога.
