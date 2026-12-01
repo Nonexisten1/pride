@@ -17,7 +17,7 @@ const duration = new Histogram({
 })
 
 export function measurePortalRequest(req: MedusaRequest, res: MedusaResponse, next: MedusaNextFunction) {
-  if (process.env.LOCAL_METRICS_ENABLED !== "true" ||
+  if ((!process.env.METRICS_TOKEN_FILE && process.env.LOCAL_METRICS_ENABLED !== "true") ||
       !/^\/(?:admin\/)?portal(?:\/|\?|$)/i.test(req.originalUrl)) return next()
 
   const stopTimer = duration.startTimer()

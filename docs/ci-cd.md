@@ -41,6 +41,32 @@ Clair запускается на runner с отдельным PostgreSQL и в�
 3. GitHub Environment `staging` допускает только ветку `main`. Начальные значения `STAGING_USER` и `STAGING_PATH` — `pride-deploy` и `/opt/pride-staging`. Добавьте `STAGING_HOST`, `STAGING_FRONTEND_URL`, `STAGING_BACKEND_HEALTH_URL` и секреты `STAGING_SSH_KEY`, `STAGING_KNOWN_HOSTS`. Сверьте ключ хоста через доверенный канал. SSH использует порт 22.
 4. Когда VPS и окружение готовы, задайте `STAGING_ENABLED=true` в **Settings → Secrets and variables → Actions → Variables → Repository variables**. Запустите workflow для актуального `main`. Перед миграцией он сохраняет дамп PostgreSQL в `backups/` на VPS. Проверьте свободное место, правила хранения дампов и восстановление на отдельной базе до первого выпуска. При изменении схемы выясните её совместимость с предыдущими образами перед откатом. Для ручного отката используйте предыдущие digest и сначала проверьте совместимость с текущей схемой.
 
+## Grafana на staging
+
+Grafana использует текущий staging-проект Compose и действующий Caddy. Prom++ опрашивает `backend:9000/metrics` по сети Compose. Caddy публикует интерфейс Grafana и возвращает `404` для `/metrics` на публичном backend.
+
+1. Создайте DNS-запись поддомена на VPS. Администратор VPS один раз добавляет хост Grafana в Caddy и правило для метрик в блок публичного backend. Проверьте конфигурацию Caddy перед перезагрузкой.
+
+   ```caddyfile
+   metrics.example.test {
+       reverse_proxy 127.0.0.1:3300
+   }
+   ```
+
+   В HTTPS-блоке backend добавьте следующий `handle` перед обработчиком по умолчанию.
+
+   ```caddyfile
+   @pride_metrics path_regexp (?i)^/metrics/?$
+   handle @pride_metrics {
+       respond 404
+   }
+   ```
+
+2. Установите `STAGING_GRAFANA_URL` в GitHub Environment `staging`, например `https://metrics.example.test/`. Следующий релиз `main` загрузит Compose и конфигурацию, создаст секреты на VPS и запустит Grafana с Prom++. Скрипту на VPS для этого нужны `openssl`, `curl` и `python3`.
+3. Проверьте, что шаг `Smoke` подтвердил HTTPS, закрытие анонимного доступа к дашбордам, публичный `404` для `/metrics` и успешный внутренний опрос Medusa. Для первого входа используйте `admin` и пароль из `monitoring/secrets/grafana-admin-password` в каталоге выкладки. Храните пароль в менеджере паролей. Вызовите `/portal/callback-hours` и проверьте его на дашборде `Pride · staging`.
+
+Grafana сохраняет настройки в томе `grafana-data`. Prom++ хранит метрики до 7 дней с лимитом хранения 512 МБ. Для остановки мониторинга уберите `STAGING_GRAFANA_URL`, остановите `grafana` и `prompp` с тем же overlay и примите следующий релиз backend без overlay. Секреты и тома сохраняются.
+
 ## Локальная проверка workflow
 
 Из корня запустите `actionlint .github/workflows/ci.yml` и `python .github/ci/test_pipeline.py` с установленным PyYAML. Сборки можно проверить командами `docker build backend` и `docker build frontend`. В CI оба образа передаются между задачами как OCI-архивы.

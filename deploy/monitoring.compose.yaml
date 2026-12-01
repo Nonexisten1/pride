@@ -1,0 +1,51 @@
+services:
+  backend:
+    environment:
+      METRICS_TOKEN_FILE: /run/secrets/metrics-token
+    secrets:
+      - metrics-token
+
+  prompp:
+    image: ghcr.io/deckhouse/prompp:0.8.16
+    restart: unless-stopped
+    labels:
+      pride.prompp.config-digest: ${PROMPP_CONFIG_DIGEST:-}
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+      - --storage.tsdb.retention.size=512MB
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prompp-data:/prometheus
+    secrets:
+      - metrics-token
+
+  grafana:
+    image: grafana/grafana:13.3.2-ubuntu
+    restart: unless-stopped
+    environment:
+      GF_SERVER_ROOT_URL: ${GRAFANA_ROOT_URL:?Set GRAFANA_ROOT_URL in staging.env}
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana-admin-password
+      GF_SECURITY_COOKIE_SECURE: "true"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/staging.json
+    ports:
+      - "127.0.0.1:3300:3000"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    secrets:
+      - grafana-admin-password
+
+volumes:
+  prompp-data:
+  grafana-data:
+
+secrets:
+  metrics-token:
+    file: ./monitoring/secrets/metrics-token
+  grafana-admin-password:
+    file: ./monitoring/secrets/grafana-admin-password
