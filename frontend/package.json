@@ -9,9 +9,10 @@
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "test:smoke": "node --test --test-isolation=none tests/smoke.test.mjs",
-    "test:browser": "playwright test tests/company-admission.spec.mjs tests/order.spec.mjs --workers=1 --reporter=line --output=.next/browser-tests"
+    "test:browser": "playwright test tests/company-admission.spec.mjs tests/order.spec.mjs tests/home-map.spec.mjs --workers=1 --reporter=line --output=.next/browser-tests"
   },
   "dependencies": {
+    "leaflet": "1.9.4",
     "next": "^16.4.5",
     "react": "^19",
     "react-dom": "^19",
@@ -20,6 +21,7 @@
   "devDependencies": {
     "@playwright/test": "1.65.0",
     "@tailwindcss/postcss": "^4",
+    "@types/leaflet": "1.9.23",
     "@types/node": "^24",
     "@types/react": "^19",
     "@types/react-dom": "^19",

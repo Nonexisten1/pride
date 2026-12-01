@@ -1,9 +1,8 @@
 import Image from "next/image"
 import Link from "next/link"
 import { HomeBanner } from "./home-banner"
+import { HomeMap } from "./home-map"
 import { PrideSite, prideAssets as assets } from "./pride-site"
-
-const mapAddress = encodeURIComponent("Пенза, улица Гагарина, 11, литера Э")
 
 const categories = [
   { name: "Хозяйственные", image: "img.png", description: "Используется для мытья посуды\nи поддержания чистоты в доме.\nЭргономичная упаковка.", href: "/products" },
@@ -90,14 +89,7 @@ export default function Home() {
         </div>
       </section>
 
-      <div className="pride-wrap pride-map">
-        <iframe
-          title="Яндекс Карты — Пенза, улица Гагарина, 11, литера Э"
-          src={`https://yandex.ru/map-widget/v1/?mode=search&text=${mapAddress}&z=16`}
-          loading="lazy"
-          allowFullScreen
-        />
-      </div>
+      <HomeMap />
     </div>
   </PrideSite>
 }

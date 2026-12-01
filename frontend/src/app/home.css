@@ -186,8 +186,21 @@ body > main:has(> .pride-home) { width: 100%; padding: 0; }
 .pride-home .pride-arrow:is(:hover, :focus-visible, :active) { background: black; }
 .pride-arrow:is(:hover, :focus-visible, :active) img { filter: invert(1); }
 
-.pride-map { position: relative; aspect-ratio: 1200 / 558; min-height: 300px; }
-.pride-map iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.pride-map-surface { position: relative; isolation: isolate; width: 100%; aspect-ratio: 1200 / 558; min-height: 300px; background: #e9e3d8; }
+.pride-map-canvas { position: absolute; inset: 0; }
+.pride-map-canvas .leaflet-tile-pane { filter: saturate(0.82) brightness(1.02); }
+.pride-map-canvas .leaflet-bar { border: 0; border-radius: 6px; box-shadow: 0 1px 5px #0003; }
+.pride-map-canvas .leaflet-bar a { color: #242424; background: #fff; }
+.pride-map-canvas .leaflet-bar a:hover { background: #f0ebe4; }
+.pride-map-canvas .leaflet-bar a:focus-visible { outline: 2px solid #154936; outline-offset: -2px; }
+.pride-map-canvas .leaflet-bar a.leaflet-disabled { color: #767676; background: #f5f2ee; }
+.pride-map-canvas .pride-map-label { padding: 2px 6px; margin-left: 0; border: 0; border-radius: 2px; color: #1b1b1b; box-shadow: 0 1px 3px #0003; font: 700 11px/16px var(--home-pt-sans), sans-serif; }
+.pride-map-label::before { display: none; }
+.pride-map-details { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 20px; padding-block: 12px; }
+.pride-map-details a { text-decoration: underline; text-underline-offset: 3px; }
+.pride-map-status { position: absolute; z-index: 1000; inset: 50% auto auto 50%; transform: translate(-50%, -50%); margin: 0; padding: 8px 12px; background: #faf8f3; pointer-events: none; }
+.pride-map-pin::before { content: ""; position: absolute; top: 1px; left: 2px; width: 28px; height: 28px; border-radius: 50% 50% 50% 3px; background: #f04435; transform: rotate(-45deg); box-shadow: 0 2px 5px #0003; }
+.pride-map-pin::after { content: ""; position: absolute; top: 8px; left: 12px; width: 8px; height: 13px; border: 1px solid #fff; border-radius: 1px 1px 0 0; background: repeating-linear-gradient(to bottom, #fff 0 1px, transparent 1px 3px); }
 .pride-footer { background: var(--pride-gray); min-height: 328px; padding: 19px 0 28px; font: 16px/1.4 var(--home-pt-sans), sans-serif; text-align: center; }
 .pride-footer-row { display: flex; justify-content: space-between; gap: 12px; padding-inline: 34px 3px; }
 .pride-footer img { margin: 92px auto 17px; display: block; object-fit: cover; mix-blend-mode: luminosity; }
