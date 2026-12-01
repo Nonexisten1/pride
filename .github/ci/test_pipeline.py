@@ -116,6 +116,15 @@ class PipelineTest(unittest.TestCase):
         names = [step.get("name") for step in job["steps"]]
         self.assertLess(names.index("Deploy"), names.index("Smoke"))
 
+    def test_staging_workflow_delivers_and_checks_monitoring_when_enabled(self):
+        release = self.jobs["release"]
+        self.assertEqual(release["env"]["STAGING_GRAFANA_URL"], "${{ vars.STAGING_GRAFANA_URL }}")
+        steps = {step.get("name"): step.get("run", "") for step in release["steps"]}
+        self.assertIn("monitoring.compose.yaml", steps["Deploy"])
+        self.assertIn(".monitoring-$GITHUB_SHA.tar.gz", steps["Deploy"])
+        self.assertIn("/api/health", steps["Smoke"])
+        self.assertIn("%/health}/metrics", steps["Smoke"])
+
     def test_codeql_release_gate_uses_sarif_security_scores(self):
         rules = [
             {"id": "medium", "properties": {"security-severity": "6.9"}},

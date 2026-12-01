@@ -567,6 +567,7 @@ jobs:
       STAGING_PATH: ${{ vars.STAGING_PATH }}
       STAGING_FRONTEND_URL: ${{ vars.STAGING_FRONTEND_URL }}
       STAGING_BACKEND_HEALTH_URL: ${{ vars.STAGING_BACKEND_HEALTH_URL }}
+      STAGING_GRAFANA_URL: ${{ vars.STAGING_GRAFANA_URL }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -581,6 +582,7 @@ jobs:
           [[ "$STAGING_USER" =~ ^[a-z_][a-z0-9_-]*$ && "$STAGING_HOST" =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ ]]
           [[ "$STAGING_PATH" =~ ^/[a-zA-Z0-9._/-]+$ ]]
           [[ "$STAGING_FRONTEND_URL" == https://* && "$STAGING_BACKEND_HEALTH_URL" == https://* ]]
+          [[ -z "$STAGING_GRAFANA_URL" || "$STAGING_GRAFANA_URL" =~ ^https://[a-zA-Z0-9][a-zA-Z0-9.-]*/?$ ]]
           install -m 700 -d "$HOME/.ssh"
           umask 077
           printf '%s\n' "$SSH_KEY" > "$HOME/.ssh/staging"
@@ -594,8 +596,21 @@ jobs:
             echo 'main advanced before deployment. Deploy the current head.' >&2
             exit 1
           fi
-          ssh -i "$HOME/.ssh/staging" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=10 \
-            "$STAGING_USER@$STAGING_HOST" bash -s -- deploy "$STAGING_PATH" "$BACKEND_IMAGE" "$FRONTEND_IMAGE" < deploy/staging.sh
+          ssh_options=(-i "$HOME/.ssh/staging" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=10)
+          bundle=".monitoring-$GITHUB_SHA.tar.gz"
+          if [[ -n "$STAGING_GRAFANA_URL" ]]; then
+            files=$(mktemp -d)
+            install -Dm644 deploy/monitoring/prometheus.yml "$files/monitoring/prometheus.yml"
+            cp deploy/monitoring.compose.yaml "$files/"
+            mkdir -p "$files/monitoring/grafana/dashboards"
+            cp -R backend/monitoring/grafana/provisioning "$files/monitoring/grafana/"
+            jq '.uid = "pride-staging" | .title = "Pride · staging" | .panels |= map(select(.id <= 4)) | .panels[0].targets[0].expr = "up{job=\"medusa\"}"' \
+              backend/monitoring/grafana/dashboards/local.json > "$files/monitoring/grafana/dashboards/staging.json"
+            tar -C "$files" -czf "$RUNNER_TEMP/$bundle" monitoring.compose.yaml monitoring
+            scp "${ssh_options[@]}" "$RUNNER_TEMP/$bundle" "$STAGING_USER@$STAGING_HOST:$STAGING_PATH/$bundle"
+          fi
+          ssh "${ssh_options[@]}" "$STAGING_USER@$STAGING_HOST" bash -s -- deploy \
+            "$STAGING_PATH" "$BACKEND_IMAGE" "$FRONTEND_IMAGE" "${STAGING_GRAFANA_URL:--}" "$bundle" < deploy/staging.sh
       - name: Smoke
         run: |
           for url in "$STAGING_FRONTEND_URL" "$STAGING_BACKEND_HEALTH_URL"; do
@@ -603,4 +618,10 @@ jobs:
               --retry-max-time 90 -o /dev/null -w '%{http_code}' -- "$url") == 200 ]]
           done
           ssh -i "$HOME/.ssh/staging" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=10 \
-            "$STAGING_USER@$STAGING_HOST" bash -s -- smoke "$STAGING_PATH" "$BACKEND_IMAGE" "$FRONTEND_IMAGE" < deploy/staging.sh
+            "$STAGING_USER@$STAGING_HOST" bash -s -- smoke "$STAGING_PATH" "$BACKEND_IMAGE" "$FRONTEND_IMAGE" "${STAGING_GRAFANA_URL:--}" < deploy/staging.sh
+          if [[ -n "$STAGING_GRAFANA_URL" ]]; then
+            curl -fsS --retry 20 --retry-all-errors --retry-delay 3 --max-time 10 --retry-max-time 90 \
+              "${STAGING_GRAFANA_URL%/}/api/health" | jq -e '.database == "ok"'
+            [[ $(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' "${STAGING_GRAFANA_URL%/}/api/search") == 401 ]]
+            [[ $(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' "${STAGING_BACKEND_HEALTH_URL%/health}/metrics") == 404 ]]
+          fi

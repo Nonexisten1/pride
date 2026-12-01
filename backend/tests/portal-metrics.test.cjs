@@ -1,8 +1,12 @@
 const assert = require("node:assert/strict")
 const { EventEmitter } = require("node:events")
+const { mkdtempSync, rmSync, writeFileSync } = require("node:fs")
+const { tmpdir } = require("node:os")
+const { join } = require("node:path")
 const { test } = require("node:test")
 require("ts-node/register/transpile-only")
 const { measurePortalRequest, portalMetrics } = require("../src/lib/portal-metrics")
+const { GET } = require("../src/api/metrics/route")
 
 test("records final response status and route template without request data", async (t) => {
   const previous = process.env.LOCAL_METRICS_ENABLED
@@ -25,4 +29,39 @@ test("records final response status and route template without request data", as
   assert.ok(metrics.includes('portal_http_requests_total{' + labels + '} 1'))
   assert.ok(metrics.includes('portal_http_request_duration_seconds_count{' + labels + '} 1'))
   assert.doesNotMatch(metrics, /private/)
+})
+
+test("serves staging metrics only with the configured bearer token", async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), "pride-metrics-"))
+  const previous = process.env.METRICS_TOKEN_FILE
+  process.env.METRICS_TOKEN_FILE = join(directory, "token")
+  t.after(() => {
+    if (previous === undefined) delete process.env.METRICS_TOKEN_FILE
+    else process.env.METRICS_TOKEN_FILE = previous
+    rmSync(directory, { recursive: true, force: true })
+  })
+
+  async function getMetrics(authorization, localAddress = "172.20.0.2") {
+    const res = {
+      status: 200,
+      set() {},
+      send(body) { this.body = body },
+      sendStatus(status) { this.status = status },
+    }
+    await GET({ socket: { localAddress }, headers: { authorization } }, res)
+    return res
+  }
+
+  assert.equal((await getMetrics("Bearer staging-test-token")).status, 404)
+  writeFileSync(process.env.METRICS_TOKEN_FILE, "staging-test-token\n")
+  assert.equal((await getMetrics(undefined, "127.0.0.1")).status, 404)
+  assert.equal((await getMetrics("Bearer incorrect")).status, 404)
+
+  const req = { method: "GET", originalUrl: "/portal/callback-hours", route: { path: "/portal/callback-hours" } }
+  const res = Object.assign(new EventEmitter(), { statusCode: 200 })
+  measurePortalRequest(req, res, () => res.emit("finish"))
+
+  const authorized = await getMetrics("Bearer staging-test-token")
+  assert.equal(authorized.status, 200)
+  assert.match(authorized.body, /portal_http_requests_total\{method="GET",route="\/portal\/callback-hours",status="200"\} 1/)
 })
