@@ -1,0 +1,44 @@
+# GitHub Actions и staging
+
+Workflow [CI/CD](../.github/workflows/ci.yml) запускается для PR в `main`, merge queue, push в `main` и по запросу. Обязательные проверки `backend` и `frontend` отражают итог проверок до выпуска, включая Chromium E2E. Выпуск запускается только на `main`.
+
+| Этап | Что проверяется |
+| --- | --- |
+| 1. Diff и кеш | `git diff --check`, статистика изменений и кеш пакетов по версии Bun и lockfile. |
+| 2. Качество | ESLint, TypeScript и CodeQL для обоих приложений. SonarQube Quality Gate обязателен на `main`. |
+| 3. Тесты и SCA | Backend unit-тесты, `bun audit` обоих приложений, HTTP-интеграция с отдельной базой. |
+| 4. Образы | Сборка Linux amd64, проверка Trivy и Clair, отчёты в артефактах запуска. |
+| 5. E2E и выпуск | Playwright на собранных образах, публикация в GHCR с сохранением digest и выкладка в staging. |
+| 6. Smoke | HTTP 200 на двух HTTPS-адресах и сверка образов запущенных контейнеров с digest из выпуска. |
+
+CodeQL, SCA, Trivy и Clair блокируют выпуск при High или Critical. Ошибка сканирования или отсутствие отчёта тоже блокируют выпуск. CodeQL и SonarQube проверяются на `main` перед сборкой. Для PR правило GitHub Code Scanning блокирует слияние в `main` при новых High или Critical. В очереди слияния workflow проверяет порог CodeQL на всём объединённом коммите.
+
+## Подключение сканеров
+
+До 1 января 2027, 00:00 UTC, Trivy исключает из блокировки `CVE-2026-107494` и `CVE-2026-124709` только для пакета `libssl3t64` версии `3.5.9-1~deb13u1` в текущих образах Debian 13 amd64. Находки сохраняются в JSON рядом с остальными результатами. После этой даты проверьте статус исправления в Debian, пересоберите оба образа и прогоните CI. Удалите исключение, когда свежие образы пройдут проверку. [Исключение Trivy](../.github/ci/trivyignore.yaml) · [Статус пакета Debian](https://security-tracker.debian.org/tracker/source-package/openssl)
+
+CodeQL использует встроенный токен GitHub Actions с правом `security-events: write` только в задаче SAST. Анализ выполняется и для PR из форков. Результаты доступны в **Security → Code scanning**. Для этого workflow используется расширенная конфигурация CodeQL. Если включена настройка **Default setup**, переключите её на **Advanced**. Для ветки `main` правило **Require code scanning results** требует CodeQL с порогом **High or higher** для security alerts и **None** для остальных alerts. [Настройка CodeQL](https://docs.github.com/en/code-security/how-tos/find-and-fix-code-vulnerabilities/configure-code-scanning/configuring-advanced-setup-for-code-scanning) · [Правило слияния](https://docs.github.com/en/code-security/how-tos/find-and-fix-code-vulnerabilities/manage-your-configuration/set-merge-protection)
+
+Настройки SonarQube хранятся в GitHub Environment `ci-scanners`, доступном только для ветки `main`.
+
+| Тип | Имена и значения |
+| --- | --- |
+| Variables | `SONAR_HOST_URL` — HTTPS URL, `SONAR_PROJECT_KEY` — ключ проекта с настроенным Quality Gate, `SONAR_ORGANIZATION` — ключ организации для SonarQube Cloud. |
+| Secret | `SONAR_TOKEN` — токен анализа проекта. |
+
+Для SonarQube Cloud Pride используются `https://sonarcloud.io`, проект `Nonexisten1_pride` и организация `nonexisten1`. Переключите **Automatic Analysis** в **Off** в настройках **Analysis Method** проекта, чтобы анализ выполнялся из GitHub Actions. [Инструкция SonarQube Cloud](https://docs.sonarsource.com/sonarqube-cloud/getting-started/github)
+
+Clair запускается на runner с отдельным PostgreSQL и временным реестром. Он проверяет пакеты Debian. Обновление OSV в Clair 4.9.0 падает на текущих данных, поэтому проверка npm-пакетов проходит через Trivy и Bun audit. [Ошибка Claircore](https://github.com/quay/claircore/issues/2017)
+
+Для проверок SonarQube во внутренних PR создайте отдельное окружение `ci-scanners-pr` с подтверждением от ревьюера и доступом для `refs/pull/*/merge`. Задайте настройки SonarQube и отдельный токен. Убедитесь, что редакция SonarQube поддерживает анализ PR, затем включите переменную репозитория `ENABLE_PR_SCANS=true`. [SonarQube и GitHub Actions](https://docs.sonarsource.com/sonarqube-server/2025.4/devops-platform-integration/github-integration/adding-analysis-to-github-actions-workflow)
+
+## Подготовка staging
+
+1. На Linux amd64 VPS подготовьте Docker Engine и Compose v2 с поддержкой `up --wait`. Скопируйте [deploy/compose.yaml](../deploy/compose.yaml) в каталог выкладки и создайте рядом `staging.env` на основе [примера](../deploy/staging.env.example). Установите права `0600` на файл. Пользователю выкладки нужны доступ к Docker и право записи в каталог. Для закрытых пакетов настройте вход в GHCR на сервере с правом чтения.
+2. Настройте TLS-прокси на loopback-порты `3000` и `9000`. Проверьте, что корневая страница фронтенда и `/health` backend открываются по HTTPS. Укажите фактические origin в `STORE_CORS`, `ADMIN_CORS` и `AUTH_CORS`. В примере `sslmode=disable` применяется к PostgreSQL в закрытой сети Compose. Для внешней базы используйте её настройки TLS.
+3. GitHub Environment `staging` допускает только ветку `main`. Начальные значения `STAGING_USER` и `STAGING_PATH` — `pride-deploy` и `/opt/pride-staging`. Добавьте `STAGING_HOST`, `STAGING_FRONTEND_URL`, `STAGING_BACKEND_HEALTH_URL` и секреты `STAGING_SSH_KEY`, `STAGING_KNOWN_HOSTS`. Сверьте ключ хоста через доверенный канал. SSH использует порт 22.
+4. Запустите workflow для актуального `main`. Перед миграцией он сохраняет дамп PostgreSQL в `backups/` на VPS. Проверьте свободное место, правила хранения дампов и восстановление на отдельной базе до первого выпуска. При изменении схемы выясните её совместимость с предыдущими образами перед откатом. Для ручного отката используйте предыдущие digest и сначала проверьте совместимость с текущей схемой.
+
+## Локальная проверка workflow
+
+Из корня запустите `actionlint .github/workflows/ci.yml` и `python .github/ci/test_pipeline.py` с установленным PyYAML. Сборки можно проверить командами `docker build backend` и `docker build frontend`. В CI оба образа передаются между задачами как OCI-архивы.

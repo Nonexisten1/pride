@@ -1,4 +1,4 @@
-name: CI
+name: CI/CD
 
 on:
   push:
@@ -6,57 +6,551 @@ on:
   pull_request:
     branches: [main]
   merge_group:
+    types: [checks_requested]
+    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+env:
+  BUN_VERSION: '1.4.4'
+  NODE_VERSION: '24'
+  NEXT_TELEMETRY_DISABLED: '1'
+
 jobs:
-  backend:
+  prepare:
+    name: 1 · Diff and dependency cache
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    defaults:
-      run:
-        working-directory: backend
+    timeout-minutes: 10
+    outputs:
+      cache-key: ${{ steps.cache-key.outputs.value }}
+      external-scans: ${{ github.ref == 'refs/heads/main' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.ENABLE_PR_SCANS == 'true') }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check and summarize changes
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          HEAD: ${{ github.sha }}
+        run: |
+          if [[ "$BASE" =~ ^[a-f0-9]{40}$ ]] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            git diff --check "$BASE" "$HEAD"
+            git diff --stat "$BASE" "$HEAD" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'No comparison base available. Run checks for both applications.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - id: cache-key
+        run: echo "value=bun-$RUNNER_OS-$RUNNER_ARCH-$BUN_VERSION-${{ hashFiles('backend/bun.lock', 'frontend/bun.lock', '.github/ci/lint/bun.lock') }}" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v5
+        id: bun-cache
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ steps.cache-key.outputs.value }}
+      - name: Populate the dependency cache
+        if: steps.bun-cache.outputs.cache-hit != 'true'
+        run: |
+          for component in backend frontend .github/ci/lint; do
+            (cd "$component" && bun install --frozen-lockfile)
+          done
+
+  lint:
+    name: 2 · Lint (${{ matrix.component }})
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        component: [backend, frontend]
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
       - uses: actions/setup-node@v6
         with:
-          node-version: '24'
+          node-version: ${{ env.NODE_VERSION }}
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: '1.4.4'
-      - run: bun install --frozen-lockfile
-      - run: bun run typecheck
-      - run: bun run test
-      - run: bun run build
+          bun-version: ${{ env.BUN_VERSION }}
+      - uses: actions/cache/restore@v5
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ needs.prepare.outputs.cache-key }}
+      - name: ESLint
         env:
-          DATABASE_URL: postgres://pride:pride-ci@127.0.0.1:15433/pride
-          REDIS_URL: redis://127.0.0.1:6380
-          JWT_SECRET: ci-only-jwt-key-for-medusa-build
-          COOKIE_SECRET: ci-only-cookie-key-for-medusa-build
-          STORE_CORS: http://127.0.0.1:3000
-          ADMIN_CORS: http://127.0.0.1:9000
-          AUTH_CORS: http://127.0.0.1:9000,http://127.0.0.1:3000
-          MEDUSA_DISABLE_TELEMETRY: 'true'
+          COMPONENT: ${{ matrix.component }}
+        run: |
+          (cd .github/ci/lint && bun install --frozen-lockfile)
+          .github/ci/lint/node_modules/.bin/eslint --config .github/ci/lint/eslint.config.mjs "$COMPONENT/src"
+      - name: TypeScript
+        working-directory: ${{ matrix.component }}
+        run: |
+          bun install --frozen-lockfile
+          bun run typecheck
+
+  sast:
+    name: 2 · CodeQL SAST
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: javascript-typescript
+          build-mode: none
+          queries: security-extended
+      - uses: github/codeql-action/analyze@v4
+        with:
+          category: /language:javascript-typescript
+          output: ${{ runner.temp }}/codeql-results
+      - name: Reject High and Critical findings
+        if: github.ref == 'refs/heads/main' || github.event_name == 'merge_group'
+        run: python3 .github/ci/codeql_gate.py "${{ runner.temp }}/codeql-results"
+
+  sonar:
+    name: 2 · SonarQube
+    needs: prepare
+    if: needs.prepare.outputs.external-scans == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: ${{ github.ref == 'refs/heads/main' && 'ci-scanners' || 'ci-scanners-pr' }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check SonarQube setup
+        env:
+          SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL }}
+          SONAR_PROJECT_KEY: ${{ vars.SONAR_PROJECT_KEY }}
+          SONAR_ORGANIZATION: ${{ vars.SONAR_ORGANIZATION }}
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: |
+          : "${SONAR_HOST_URL:?Set the SonarQube server URL}"
+          : "${SONAR_PROJECT_KEY:?Set the SonarQube project key}"
+          : "${SONAR_TOKEN:?Set the SonarQube token}"
+          [[ "$SONAR_HOST_URL" == https://* ]]
+          case "${SONAR_HOST_URL%/}" in
+            https://sonarcloud.io|https://sonarqube.us)
+              : "${SONAR_ORGANIZATION:?Set the SonarQube Cloud organization key}"
+              ;;
+          esac
+      - uses: SonarSource/sonarqube-scan-action@v8.3.0
+        env:
+          SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL }}
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        with:
+          args: >
+            -Dsonar.projectKey=${{ vars.SONAR_PROJECT_KEY }}
+            ${{ vars.SONAR_ORGANIZATION != '' && format('-Dsonar.organization={0}', vars.SONAR_ORGANIZATION) || '' }}
+            -Dsonar.sources=backend/src,frontend/src
+            -Dsonar.tests=backend/tests,frontend/tests
+            -Dsonar.qualitygate.wait=true
+
+  quality:
+    name: 2 · Quality gate
+    needs: [prepare, lint, sast, sonar]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          LINT: ${{ needs.lint.result }}
+          SAST: ${{ needs.sast.result }}
+          SONAR: ${{ needs.sonar.result }}
+          EXTERNAL_SCANS: ${{ needs.prepare.outputs.external-scans }}
+        run: |
+          [[ "$LINT" == success && "$SAST" == success ]]
+          if [[ "$EXTERNAL_SCANS" == true ]]; then
+            [[ "$SONAR" == success ]]
+          else
+            [[ "$SONAR" == skipped ]]
+            echo 'SonarQube is unavailable for this event.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  test:
+    name: 3 · Unit and SCA (${{ matrix.component }})
+    needs: [prepare, quality]
+    # SonarQube can be skipped on PRs. Check the jobs that this stage needs directly.
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.quality.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        component: [backend, frontend]
+    defaults:
+      run:
+        working-directory: ${{ matrix.component }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - uses: actions/cache/restore@v5
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ needs.prepare.outputs.cache-key }}
+      - name: Unit tests
+        if: matrix.component == 'backend'
+        run: |
+          bun install --frozen-lockfile
+          bun run test
+      - name: Bun audit
+        if: success() || failure()
+        run: bun audit --audit-level=high
+
+  integration:
+    name: 3 · HTTP integration
+    needs: [prepare, quality]
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.quality.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      COMPOSE_PROJECT_NAME: pride-ci
+      POSTGRES_USER: pride
+      POSTGRES_DB: pride
+      POSTGRES_PASSWORD: pride-ci
+      DATABASE_URL: postgres://pride:pride-ci@127.0.0.1:15433/pride
+      REDIS_URL: redis://127.0.0.1:6380
+      JWT_SECRET: ci-only-jwt-key-for-medusa-integration
+      COOKIE_SECRET: ci-only-cookie-key-for-medusa-integration
+      STORE_CORS: http://127.0.0.1:3000
+      ADMIN_CORS: http://127.0.0.1:9000
+      AUTH_CORS: http://127.0.0.1:9000,http://127.0.0.1:3000
+      LOCAL_HTTP: 'true'
+      MEDUSA_DISABLE_TELEMETRY: 'true'
+      MEDUSA_URL: http://127.0.0.1:9000
+      SMOKE_ADMIN_EMAIL: ci-admin@example.test
+      SMOKE_ADMIN_PASSWORD: ci-only-admin-password
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - uses: actions/cache/restore@v5
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ needs.prepare.outputs.cache-key }}
+      - run: bun install --frozen-lockfile
+        working-directory: backend
+      - name: Start services and prepare fixtures
+        env:
+          ADMISSION_FIXTURE_PATH: ${{ runner.temp }}/admission-fixtures.json
+        run: bash .github/ci/test-data.sh
+      - name: Run backend integration tests
+        working-directory: backend
+        env:
+          ADMISSION_FIXTURE_PATH: ${{ runner.temp }}/admission-fixtures.json
+        run: |
+          bun run dev > "$RUNNER_TEMP/medusa.log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          curl -fsS --retry 90 --retry-all-errors --retry-delay 2 --max-time 5 \
+            --retry-max-time 180 --output /dev/null http://127.0.0.1:9000/health
+          bun run test:smoke
+          bun run test:admission
+      - name: Show logs
+        if: failure()
+        run: |
+          if [[ -f "$RUNNER_TEMP/medusa.log" ]]; then
+            tail -n 150 "$RUNNER_TEMP/medusa.log"
+          fi
+          docker compose -f backend/compose.yaml logs --tail 50 postgres dragonfly
+      - name: Remove test services and volumes
+        if: always()
+        run: docker compose -f backend/compose.yaml down --volumes
+
+  build:
+    name: 4 · Build (${{ matrix.component }})
+    needs: [test, integration]
+    if: ${{ !cancelled() && needs.test.result == 'success' && needs.integration.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        component: [backend, frontend]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@v3
+      - name: Build OCI image
+        env:
+          COMPONENT: ${{ matrix.component }}
+        run: |
+          docker buildx build --platform linux/amd64 --provenance=false --sbom=false \
+            --output "type=oci,dest=$RUNNER_TEMP/$COMPONENT.tar" "$COMPONENT"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: image-${{ matrix.component }}
+          path: ${{ runner.temp }}/${{ matrix.component }}.tar
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+          compression-level: 0
+
+  scan:
+    name: 4 · Trivy and Clair (${{ matrix.component }})
+    needs: build
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        component: [backend, frontend]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          name: image-${{ matrix.component }}
+          path: ${{ runner.temp }}/images
+      - run: sudo apt-get update && sudo apt-get install -y skopeo
+      - name: Scan image by digest
+        env:
+          COMPONENT: ${{ matrix.component }}
+        run: bash .github/ci/scan-images.sh "$COMPONENT" "$RUNNER_TEMP/images/$COMPONENT.tar" "$RUNNER_TEMP/reports"
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: reports-${{ matrix.component }}
+          path: ${{ runner.temp }}/reports
+          overwrite: true
+          retention-days: 7
+
+  e2e:
+    name: 5 · Chromium E2E
+    needs: [prepare, scan]
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.scan.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      COMPOSE_PROJECT_NAME: pride-ci
+      POSTGRES_USER: pride
+      POSTGRES_DB: pride
+      POSTGRES_PASSWORD: pride-ci
+      DATABASE_URL: postgres://pride:pride-ci@127.0.0.1:15433/pride
+      REDIS_URL: redis://127.0.0.1:6380
+      JWT_SECRET: ci-only-jwt-key-for-medusa-integration
+      COOKIE_SECRET: ci-only-cookie-key-for-medusa-integration
+      STORE_CORS: http://127.0.0.1:3000
+      ADMIN_CORS: http://127.0.0.1:9000
+      AUTH_CORS: http://127.0.0.1:9000,http://127.0.0.1:3000
+      LOCAL_HTTP: 'true'
+      MEDUSA_DISABLE_TELEMETRY: 'true'
+      MEDUSA_URL: http://127.0.0.1:9000
+      SMOKE_ADMIN_EMAIL: ci-admin@example.test
+      SMOKE_ADMIN_PASSWORD: ci-only-admin-password
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - uses: actions/cache/restore@v5
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ needs.prepare.outputs.cache-key }}
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: image-*
+          path: ${{ runner.temp }}/images
+          merge-multiple: true
+      - run: sudo apt-get update && sudo apt-get install -y skopeo
+      - name: Install CI dependencies
+        run: |
+          (cd backend && bun install --frozen-lockfile)
+          (cd frontend && bun install --frozen-lockfile && bunx playwright install --with-deps --only-shell chromium)
+      - name: Start services and prepare fixtures
+        env:
+          ADMISSION_FIXTURE_PATH: ${{ runner.temp }}/admission-fixtures.json
+        run: bash .github/ci/test-data.sh
+      - name: Start the scanned images
+        run: |
+          registry=127.0.0.1:55000
+          docker run -d --name ci-e2e-registry -p "$registry:5000" registry:2.8.3
+          curl -fsS --retry 20 --retry-all-errors --retry-delay 2 --max-time 5 "http://$registry/v2/" >/dev/null
+          declare -A images
+          for component in backend frontend; do
+            skopeo copy --preserve-digests --dest-tls-verify=false --digestfile "$RUNNER_TEMP/digest" \
+              "oci-archive:$RUNNER_TEMP/images/$component.tar" "docker://$registry/$component:ci"
+            images[$component]="$registry/$component@$(cat "$RUNNER_TEMP/digest")"
+            docker pull "${images[$component]}"
+          done
+          docker run -d --name ci-backend --network host \
+            -e DATABASE_URL -e REDIS_URL -e JWT_SECRET -e COOKIE_SECRET \
+            -e STORE_CORS -e ADMIN_CORS -e AUTH_CORS -e LOCAL_HTTP "${images[backend]}"
+          docker run -d --name ci-frontend --network host -e MEDUSA_URL "${images[frontend]}"
+          curl -fsS --retry 60 --retry-all-errors --retry-delay 2 --max-time 5 \
+            --retry-max-time 120 --output /dev/null http://127.0.0.1:9000/health
+          curl -fsS --retry 30 --retry-all-errors --retry-delay 2 --max-time 5 \
+            --retry-max-time 60 --output /dev/null http://127.0.0.1:3000/
+      - name: Run frontend HTTP and browser tests
+        working-directory: frontend
+        env:
+          FRONTEND_SMOKE_FIXTURE_PATH: ${{ runner.temp }}/admission-fixtures.json
+        run: |
+          bun run test:smoke
+          bun run test:browser
+      - name: Show logs
+        if: failure()
+        run: |
+          for container in ci-backend ci-frontend ci-e2e-registry; do
+            if docker inspect "$container" >/dev/null 2>&1; then docker logs --tail 150 "$container"; fi
+          done
+          docker compose -f backend/compose.yaml logs --tail 50 postgres dragonfly
+      - name: Remove test services and volumes
+        if: always()
+        run: |
+          for container in ci-backend ci-frontend ci-e2e-registry; do
+            if docker inspect "$container" >/dev/null 2>&1; then docker rm -f "$container"; fi
+          done
+          docker compose -f backend/compose.yaml down --volumes
+
+  backend:
+    needs: e2e
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          RESULT: ${{ needs.e2e.result }}
+        run: |
+          echo "Required CI stages: $RESULT"
+          [[ "$RESULT" == success ]]
 
   frontend:
+    needs: e2e
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          RESULT: ${{ needs.e2e.result }}
+        run: |
+          echo "Required CI stages: $RESULT"
+          [[ "$RESULT" == success ]]
+
+  publish:
+    name: 5 · Publish scanned images
+    needs: [backend, frontend, scan, e2e]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      backend: ${{ steps.push.outputs.backend }}
+      frontend: ${{ steps.push.outputs.frontend }}
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: image-*
+          path: ${{ runner.temp }}/images
+          merge-multiple: true
+      - run: sudo apt-get update && sudo apt-get install -y skopeo
+      - name: Push both images unchanged
+        id: push
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | skopeo login --username "$GITHUB_ACTOR" --password-stdin ghcr.io
+          for component in backend frontend; do
+            image="ghcr.io/${GITHUB_REPOSITORY,,}-$component"
+            archive="oci-archive:$RUNNER_TEMP/images/$component.tar"
+            digest=$(skopeo inspect --raw "$archive" | sha256sum | cut -d ' ' -f 1)
+            skopeo copy --preserve-digests --digestfile "$RUNNER_TEMP/digest" "$archive" \
+              "docker://$image:$GITHUB_SHA"
+            [[ $(cat "$RUNNER_TEMP/digest") == "sha256:$digest" ]]
+            echo "$component=$image@sha256:$digest" >> "$GITHUB_OUTPUT"
+          done
+
+  release:
+    name: 5–6 · Deploy and smoke staging
+    needs: [backend, frontend, scan, e2e, publish]
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    defaults:
-      run:
-        working-directory: frontend
+    environment: staging
+    concurrency:
+      group: deploy-staging
+      cancel-in-progress: false
+    env:
+      BACKEND_IMAGE: ${{ needs.publish.outputs.backend }}
+      FRONTEND_IMAGE: ${{ needs.publish.outputs.frontend }}
+      STAGING_HOST: ${{ vars.STAGING_HOST }}
+      STAGING_USER: ${{ vars.STAGING_USER }}
+      STAGING_PATH: ${{ vars.STAGING_PATH }}
+      STAGING_FRONTEND_URL: ${{ vars.STAGING_FRONTEND_URL }}
+      STAGING_BACKEND_HEALTH_URL: ${{ vars.STAGING_BACKEND_HEALTH_URL }}
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v6
-        with:
-          node-version: '24'
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: '1.4.4'
-      - run: bun install --frozen-lockfile
-      - run: bun run typecheck
-      - run: bun run build
+      - name: Set up SSH
+        env:
+          SSH_KEY: ${{ secrets.STAGING_SSH_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.STAGING_KNOWN_HOSTS }}
+        run: |
+          : "${SSH_KEY:?Set the staging SSH key}"
+          : "${SSH_KNOWN_HOSTS:?Set the staging known_hosts entry}"
+          [[ "$STAGING_USER" =~ ^[a-z_][a-z0-9_-]*$ && "$STAGING_HOST" =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ ]]
+          [[ "$STAGING_PATH" =~ ^/[a-zA-Z0-9._/-]+$ ]]
+          [[ "$STAGING_FRONTEND_URL" == https://* && "$STAGING_BACKEND_HEALTH_URL" == https://* ]]
+          install -m 700 -d "$HOME/.ssh"
+          umask 077
+          printf '%s\n' "$SSH_KEY" > "$HOME/.ssh/staging"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+      - name: Deploy
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [[ "$current" != "$GITHUB_SHA" ]]; then
+            echo 'main advanced before deployment. Deploy the current head.' >&2
+            exit 1
+          fi
+          ssh -i "$HOME/.ssh/staging" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=10 \
+            "$STAGING_USER@$STAGING_HOST" bash -s -- deploy "$STAGING_PATH" "$BACKEND_IMAGE" "$FRONTEND_IMAGE" < deploy/staging.sh
+      - name: Smoke
+        run: |
+          for url in "$STAGING_FRONTEND_URL" "$STAGING_BACKEND_HEALTH_URL"; do
+            [[ $(curl -fsS --retry 20 --retry-all-errors --retry-delay 3 --max-time 10 \
+              --retry-max-time 90 -o /dev/null -w '%{http_code}' -- "$url") == 200 ]]
+          done
+          ssh -i "$HOME/.ssh/staging" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=10 \
+            "$STAGING_USER@$STAGING_HOST" bash -s -- smoke "$STAGING_PATH" "$BACKEND_IMAGE" "$FRONTEND_IMAGE" < deploy/staging.sh
