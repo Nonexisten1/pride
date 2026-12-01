@@ -1,0 +1,26 @@
+const assert = require("node:assert/strict")
+const { EventEmitter } = require("node:events")
+const { test } = require("node:test")
+const { Registry } = require("prom-client")
+require("ts-node/register/transpile-only")
+const { observePostgresPool } = require("../src/lib/postgres-pool-metrics")
+
+test("collects live pool gauges and the duration of successful and failed acquires", async () => {
+  const registry = new Registry()
+  const pool = Object.assign(new EventEmitter(), { numUsed: () => 2, numPendingAcquires: () => 3 })
+  observePostgresPool(pool, registry)
+  observePostgresPool(pool, registry)
+  pool.emit("acquireRequest", 1)
+  pool.emit("acquireRequest", 2)
+  pool.emit("acquireSuccess", 1)
+  pool.emit("acquireFail", 2)
+  pool.emit("acquireSuccess", 3)
+
+  const metrics = await registry.metrics()
+  assert.match(metrics, /portal_pg_pool_connections_in_use 2/)
+  assert.match(metrics, /portal_pg_pool_pending_acquires 3/)
+  assert.match(metrics, /portal_pg_pool_acquire_duration_seconds_count\{outcome="success"\} 1/)
+  assert.match(metrics, /portal_pg_pool_acquire_duration_seconds_count\{outcome="error"\} 1/)
+  pool.numPendingAcquires = () => 0
+  assert.match(await registry.metrics(), /portal_pg_pool_pending_acquires 0/)
+})

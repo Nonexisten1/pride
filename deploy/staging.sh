@@ -8,11 +8,11 @@ export BACKEND_IMAGE=$3 FRONTEND_IMAGE=$4
 grafana_url=${5:--}
 compose=(docker compose --env-file staging.env -f compose.yaml)
 services=(backend frontend)
+monitoring=(prompp grafana node-exporter container-metrics)
 if [[ "$grafana_url" != - ]]; then
   [[ "$grafana_url" =~ ^https://[a-zA-Z0-9][a-zA-Z0-9.-]*/?$ ]]
   export GRAFANA_ROOT_URL="${grafana_url%/}/"
   compose+=(-f monitoring.compose.yaml)
-  services+=(prompp grafana)
 fi
 for image in "$BACKEND_IMAGE" "$FRONTEND_IMAGE"; do
   [[ "$image" =~ ^ghcr\.io/[a-z0-9._/-]+@sha256:[a-f0-9]{64}$ ]]
@@ -35,7 +35,12 @@ case "$mode" in
       done
       rm -- "$bundle"
       PROMPP_CONFIG_DIGEST=$(sha256sum monitoring/prometheus.yml | cut -d ' ' -f 1)
-      export PROMPP_CONFIG_DIGEST
+      CONTAINER_METRICS_DIGEST=$(sha256sum monitoring/container_metrics.py | cut -d ' ' -f 1)
+      MONITORING_UID=$(id -u)
+      MONITORING_GID=$(id -g)
+      export PROMPP_CONFIG_DIGEST CONTAINER_METRICS_DIGEST MONITORING_UID MONITORING_GID
+      install -d -m 0755 monitoring/cgroups monitoring/textfile
+      services+=("${monitoring[@]}")
     fi
     "${compose[@]}" pull "${services[@]}"
     "${compose[@]}" up -d --wait --wait-timeout 120 postgres dragonfly
@@ -44,7 +49,14 @@ case "$mode" in
     "${compose[@]}" exec -T postgres sh -c 'pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' > "$backup.partial"
     mv -- "$backup.partial" "$backup"
     "${compose[@]}" run --rm backend /app/node_modules/@medusajs/cli/cli.js db:migrate
-    "${compose[@]}" up -d --wait --wait-timeout 120 "${services[@]}"
+    "${compose[@]}" up -d --wait --wait-timeout 120 backend frontend
+    if [[ "$grafana_url" != - ]]; then
+      backend_pid=$(docker inspect -f '{{.State.Pid}}' "$("${compose[@]}" ps -q backend)")
+      postgres_pid=$(docker inspect -f '{{.State.Pid}}' "$("${compose[@]}" ps -q postgres)")
+      python3 monitoring/container_metrics.py "$backend_pid" "$postgres_pid" > monitoring/cgroups/.containers.tmp
+      mv -fT -- monitoring/cgroups/.containers.tmp monitoring/cgroups/containers.json
+      "${compose[@]}" up -d --wait --wait-timeout 120 --no-deps "${monitoring[@]}"
+    fi
     ;;
   smoke)
     for service in backend frontend; do
@@ -55,16 +67,25 @@ case "$mode" in
     done
     if [[ "$grafana_url" != - ]]; then
       prompp=$("${compose[@]}" ps -q prompp)
-      ip=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$prompp")
+      ip=$(docker inspect -f '{{with index .NetworkSettings.Networks "pride-staging_default"}}{{.IPAddress}}{{end}}' "$prompp")
       [[ -n "$ip" ]]
+      query='(up{job="medusa"} == 1)
+        and on() (up{job="node-exporter"} == 1)
+        and on() node_cpu_seconds_total and on() node_memory_MemTotal_bytes and on() node_disk_read_bytes_total
+        and on() (node_textfile_scrape_error == 0) and on() (time() - staging_container_sampled_at_seconds < 30)
+        and on() (count(staging_container_cpu_seconds_total) == 2)
+        and on() (count(staging_container_memory_bytes) == 2)
+        and on() (count(staging_container_disk_bytes_total) == 4)
+        and on() portal_pg_pool_connections_in_use and on() portal_pg_pool_pending_acquires
+        and on() (portal_pg_pool_acquire_duration_seconds_count{outcome="success"} > 0)'
       for ((attempt = 0; attempt < 15; attempt++)); do
-        if curl -fsSG --max-time 3 --data-urlencode 'query=up{job="medusa"}' "http://$ip:9090/api/v1/query" |
+        if curl -fsSG --max-time 3 --data-urlencode "query=$query" "http://$ip:9090/api/v1/query" |
           python3 -c 'import json, sys; data = json.load(sys.stdin); sys.exit(not any(sample["value"][1] == "1" for sample in data["data"]["result"]))'; then
           exit 0
         fi
         sleep 3
       done
-      echo 'Prom++ did not scrape Medusa successfully' >&2
+      echo 'Prom++ did not receive Medusa, pool, host and container metrics' >&2
       exit 1
     fi
     ;;
