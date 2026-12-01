@@ -62,7 +62,12 @@ test("public pages work and protected pages redirect to the correct sign-in", as
   const health = await fetch(new URL("/health", backend), { signal: AbortSignal.timeout(10000) })
   assert.equal(health.status, 200)
   const home = await expectPage("/", "Каталог товаров")
-  assert.ok(home.text.includes('href="/products"') && home.text.includes("https://yandex.ru/map-widget/"))
+  assert.ok(home.text.includes('href="/products"'))
+  const mapSrc = /<iframe\b[^>]*\ssrc="([^"]+)"/i.exec(home.text)?.[1]
+  assert.ok(mapSrc, "Missing map iframe source")
+  const mapUrl = new URL(mapSrc)
+  assert.equal(mapUrl.origin, "https://yandex.ru")
+  assert.equal(mapUrl.pathname, "/map-widget/v1/")
   const products = await expectPage("/products", "Каталог товаров")
   const catalog = []
   let offset = 0

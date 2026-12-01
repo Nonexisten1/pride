@@ -216,6 +216,9 @@ jobs:
         run: |
           bun install --frozen-lockfile
           bun run test
+      - name: Portal URL tests
+        if: matrix.component == 'frontend'
+        run: node --test tests/portal-url.test.mjs
       - name: Bun audit
         if: success() || failure()
         run: bun audit --audit-level=high
