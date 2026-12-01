@@ -22,8 +22,9 @@ class PipelineTest(unittest.TestCase):
         edges = {
             "lint": {"prepare"},
             "sast": {"prepare"},
-            "sonar": {"prepare"},
-            "quality": {"lint", "sast", "sonar"},
+            "unit": {"prepare"},
+            "sonar": {"prepare", "unit"},
+            "quality": {"lint", "sast", "unit", "sonar"},
             "test": {"quality"},
             "integration": {"quality"},
             "build": {"test", "integration"},
@@ -67,7 +68,23 @@ class PipelineTest(unittest.TestCase):
         self.assertIn("refs/heads/main", gate["if"])
         self.assertIn("github.event_name == 'merge_group'", gate["if"])
         self.assertIn(analyze["with"]["output"], gate["run"])
-        self.assertIn('[[ "$LINT" == success && "$SAST" == success ]]', str(self.jobs["quality"]["steps"][0]["run"]))
+        self.assertIn('"$SAST" == success', self.jobs["quality"]["steps"][0]["run"])
+
+    def test_sonar_imports_both_unit_coverage_reports(self):
+        unit = self.jobs["unit"]
+        upload = next(step for step in unit["steps"] if step.get("uses", "").startswith("actions/upload-artifact@"))
+        self.assertEqual(unit["strategy"]["matrix"]["component"], ["backend", "frontend"])
+        self.assertEqual(upload["with"]["name"], "lcov-${{ matrix.component }}")
+        self.assertEqual(upload["with"]["if-no-files-found"], "error")
+
+        steps = self.jobs["sonar"]["steps"]
+        download = next(step for step in steps if step.get("uses", "").startswith("actions/download-artifact@"))
+        scan = next(step for step in steps if step.get("uses", "").startswith("SonarSource/sonarqube-scan-action@"))
+        self.assertEqual(download["with"]["pattern"], "lcov-*")
+        self.assertEqual(download["with"]["path"], ".coverage")
+        self.assertLess(steps.index(download), steps.index(scan))
+        self.assertIn("-Dsonar.javascript.lcov.reportPaths=.coverage/backend.lcov,.coverage/frontend.lcov", scan["with"]["args"])
+        self.assertIn('"$UNIT" == success', self.jobs["quality"]["steps"][0]["run"])
 
     def test_pr_stages_check_direct_dependencies_after_optional_scans(self):
         for name in ("test", "integration", "build", "scan", "e2e"):
@@ -92,7 +109,8 @@ class PipelineTest(unittest.TestCase):
 
     def test_deploy_and_smoke_share_environment_lock(self):
         job = self.jobs["release"]
-        self.assertIn("refs/heads/main", job["if"])
+        self.assertEqual(job["if"], "github.ref == 'refs/heads/main' && vars.STAGING_ENABLED == 'true'")
+        self.assertEqual(self.jobs["publish"]["if"], "github.ref == 'refs/heads/main'")
         self.assertEqual(job["environment"], "staging")
         self.assertFalse(job["concurrency"]["cancel-in-progress"])
         names = [step.get("name") for step in job["steps"]]

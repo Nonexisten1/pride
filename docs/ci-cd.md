@@ -5,11 +5,11 @@ Workflow [CI/CD](../.github/workflows/ci.yml) запускается для PR �
 | Этап | Что проверяется |
 | --- | --- |
 | 1. Diff и кеш | `git diff --check`, статистика изменений и кеш пакетов по версии Bun и lockfile. |
-| 2. Качество | ESLint, TypeScript и CodeQL для обоих приложений. SonarQube Quality Gate обязателен на `main`. |
-| 3. Тесты и SCA | Backend unit-тесты, `bun audit` обоих приложений, HTTP-интеграция с отдельной базой. |
+| 2. Качество | ESLint, TypeScript, CodeQL и unit-тесты обоих приложений. SonarQube получает два отчёта LCOV и проверяет Quality Gate на `main`. |
+| 3. Интеграция и SCA | `bun audit` обоих приложений, HTTP-интеграция с отдельной базой. |
 | 4. Образы | Сборка Linux amd64, проверка Trivy и Clair, отчёты в артефактах запуска. |
-| 5. E2E и выпуск | Playwright на собранных образах, публикация в GHCR с сохранением digest и выкладка в staging. |
-| 6. Smoke | HTTP 200 на двух HTTPS-адресах и сверка образов запущенных контейнеров с digest из выпуска. |
+| 5. E2E и выпуск | Playwright на собранных образах и публикация в GHCR с сохранением digest. Выкладка выполняется при включённом staging. |
+| 6. Smoke | После выкладки проверяются два HTTPS-адреса и digest запущенных образов. |
 
 CodeQL, SCA, Trivy и Clair блокируют выпуск при High или Critical. Ошибка сканирования или отсутствие отчёта тоже блокируют выпуск. CodeQL и SonarQube проверяются на `main` перед сборкой. Для PR правило GitHub Code Scanning блокирует слияние в `main` при новых High или Critical. В очереди слияния workflow проверяет порог CodeQL на всём объединённом коммите.
 
@@ -34,10 +34,12 @@ Clair запускается на runner с отдельным PostgreSQL и в�
 
 ## Подготовка staging
 
+Выкладка и smoke на VPS включаются переменной репозитория `STAGING_ENABLED=true`. До её включения workflow на `main` выполняет CI и публикует проверенные образы в GHCR.
+
 1. На Linux amd64 VPS подготовьте Docker Engine и Compose v2 с поддержкой `up --wait`. Скопируйте [deploy/compose.yaml](../deploy/compose.yaml) в каталог выкладки и создайте рядом `staging.env` на основе [примера](../deploy/staging.env.example). Установите права `0600` на файл. Пользователю выкладки нужны доступ к Docker и право записи в каталог. Для закрытых пакетов настройте вход в GHCR на сервере с правом чтения.
 2. Настройте TLS-прокси на loopback-порты `3000` и `9000`. Проверьте, что корневая страница фронтенда и `/health` backend открываются по HTTPS. Укажите фактические origin в `STORE_CORS`, `ADMIN_CORS` и `AUTH_CORS`. В примере `sslmode=disable` применяется к PostgreSQL в закрытой сети Compose. Для внешней базы используйте её настройки TLS.
 3. GitHub Environment `staging` допускает только ветку `main`. Начальные значения `STAGING_USER` и `STAGING_PATH` — `pride-deploy` и `/opt/pride-staging`. Добавьте `STAGING_HOST`, `STAGING_FRONTEND_URL`, `STAGING_BACKEND_HEALTH_URL` и секреты `STAGING_SSH_KEY`, `STAGING_KNOWN_HOSTS`. Сверьте ключ хоста через доверенный канал. SSH использует порт 22.
-4. Запустите workflow для актуального `main`. Перед миграцией он сохраняет дамп PostgreSQL в `backups/` на VPS. Проверьте свободное место, правила хранения дампов и восстановление на отдельной базе до первого выпуска. При изменении схемы выясните её совместимость с предыдущими образами перед откатом. Для ручного отката используйте предыдущие digest и сначала проверьте совместимость с текущей схемой.
+4. Когда VPS и окружение готовы, задайте `STAGING_ENABLED=true` в **Settings → Secrets and variables → Actions → Variables → Repository variables**. Запустите workflow для актуального `main`. Перед миграцией он сохраняет дамп PostgreSQL в `backups/` на VPS. Проверьте свободное место, правила хранения дампов и восстановление на отдельной базе до первого выпуска. При изменении схемы выясните её совместимость с предыдущими образами перед откатом. Для ручного отката используйте предыдущие digest и сначала проверьте совместимость с текущей схемой.
 
 ## Локальная проверка workflow
 
