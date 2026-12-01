@@ -6,6 +6,9 @@
     "node": ">=24 <25"
   },
   "packageManager": "bun@1.4.4",
+  "overrides": {
+    "react-router-dom": "7.18.5"
+  },
   "scripts": {
     "dev": "node ./node_modules/@medusajs/cli/cli.js develop --host 127.0.0.1",
     "build": "node ./node_modules/@medusajs/cli/cli.js build",
