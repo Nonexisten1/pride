@@ -122,72 +122,9 @@ jobs:
         if: github.ref == 'refs/heads/main' || github.event_name == 'merge_group'
         run: python3 .github/ci/codeql_gate.py "${{ runner.temp }}/codeql-results"
 
-  sonar:
-    name: 2 · SonarQube
+  unit:
+    name: 2 · Unit and coverage (${{ matrix.component }})
     needs: prepare
-    if: needs.prepare.outputs.external-scans == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    environment: ${{ github.ref == 'refs/heads/main' && 'ci-scanners' || 'ci-scanners-pr' }}
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Check SonarQube setup
-        env:
-          SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL }}
-          SONAR_PROJECT_KEY: ${{ vars.SONAR_PROJECT_KEY }}
-          SONAR_ORGANIZATION: ${{ vars.SONAR_ORGANIZATION }}
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-        run: |
-          : "${SONAR_HOST_URL:?Set the SonarQube server URL}"
-          : "${SONAR_PROJECT_KEY:?Set the SonarQube project key}"
-          : "${SONAR_TOKEN:?Set the SonarQube token}"
-          [[ "$SONAR_HOST_URL" == https://* ]]
-          case "${SONAR_HOST_URL%/}" in
-            https://sonarcloud.io|https://sonarqube.us)
-              : "${SONAR_ORGANIZATION:?Set the SonarQube Cloud organization key}"
-              ;;
-          esac
-      - uses: SonarSource/sonarqube-scan-action@v8.3.0
-        env:
-          SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL }}
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-        with:
-          args: >
-            -Dsonar.projectKey=${{ vars.SONAR_PROJECT_KEY }}
-            ${{ vars.SONAR_ORGANIZATION != '' && format('-Dsonar.organization={0}', vars.SONAR_ORGANIZATION) || '' }}
-            -Dsonar.sources=backend/src,frontend/src
-            -Dsonar.tests=backend/tests,frontend/tests
-            -Dsonar.qualitygate.wait=true
-
-  quality:
-    name: 2 · Quality gate
-    needs: [prepare, lint, sast, sonar]
-    if: always()
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - env:
-          LINT: ${{ needs.lint.result }}
-          SAST: ${{ needs.sast.result }}
-          SONAR: ${{ needs.sonar.result }}
-          EXTERNAL_SCANS: ${{ needs.prepare.outputs.external-scans }}
-        run: |
-          [[ "$LINT" == success && "$SAST" == success ]]
-          if [[ "$EXTERNAL_SCANS" == true ]]; then
-            [[ "$SONAR" == success ]]
-          else
-            [[ "$SONAR" == skipped ]]
-            echo 'SonarQube is unavailable for this event.' >> "$GITHUB_STEP_SUMMARY"
-          fi
-
-  test:
-    name: 3 · Unit and SCA (${{ matrix.component }})
-    needs: [prepare, quality]
-    # SonarQube can be skipped on PRs. Check the jobs that this stage needs directly.
-    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.quality.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:
@@ -211,16 +148,126 @@ jobs:
         with:
           path: ~/.bun/install/cache
           key: ${{ needs.prepare.outputs.cache-key }}
-      - name: Unit tests
+      - run: bun install --frozen-lockfile
+      - name: Backend tests with coverage
         if: matrix.component == 'backend'
         run: |
-          bun install --frozen-lockfile
-          bun run test
-      - name: Portal URL tests
+          mkdir -p "$RUNNER_TEMP/lcov"
+          node --test --experimental-test-coverage \
+            --test-reporter=spec --test-reporter-destination=stdout \
+            --test-reporter=lcov --test-reporter-destination="$RUNNER_TEMP/lcov/lcov.info" \
+            tests/*.test.cjs
+      - name: Frontend tests with coverage
         if: matrix.component == 'frontend'
-        run: node --test tests/portal-url.test.mjs
+        run: |
+          bun test --coverage --coverage-reporter=lcov --coverage-dir="$RUNNER_TEMP/lcov" \
+            tests/portal-url.test.mjs tests/portal-attachment.test.mjs
+      - name: Make LCOV source paths relative to the repository
+        env:
+          COMPONENT: ${{ matrix.component }}
+        run: |
+          sed "s|^SF:src/|SF:$COMPONENT/src/|" "$RUNNER_TEMP/lcov/lcov.info" > "$RUNNER_TEMP/$COMPONENT.lcov"
+          grep -q "^SF:$COMPONENT/src/" "$RUNNER_TEMP/$COMPONENT.lcov"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: lcov-${{ matrix.component }}
+          path: ${{ runner.temp }}/${{ matrix.component }}.lcov
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+  sonar:
+    name: 2 · SonarQube
+    needs: [prepare, unit]
+    if: needs.prepare.outputs.external-scans == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: ${{ github.ref == 'refs/heads/main' && 'ci-scanners' || 'ci-scanners-pr' }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: lcov-*
+          path: .coverage
+          merge-multiple: true
+      - name: Check SonarQube setup
+        env:
+          SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL }}
+          SONAR_PROJECT_KEY: ${{ vars.SONAR_PROJECT_KEY }}
+          SONAR_ORGANIZATION: ${{ vars.SONAR_ORGANIZATION }}
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: |
+          test -s .coverage/backend.lcov
+          test -s .coverage/frontend.lcov
+          : "${SONAR_HOST_URL:?Set the SonarQube server URL}"
+          : "${SONAR_PROJECT_KEY:?Set the SonarQube project key}"
+          : "${SONAR_TOKEN:?Set the SonarQube token}"
+          [[ "$SONAR_HOST_URL" == https://* ]]
+          case "${SONAR_HOST_URL%/}" in
+            https://sonarcloud.io|https://sonarqube.us)
+              : "${SONAR_ORGANIZATION:?Set the SonarQube Cloud organization key}"
+              ;;
+          esac
+      - uses: SonarSource/sonarqube-scan-action@v8.3.0
+        env:
+          SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL }}
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        with:
+          args: >
+            -Dsonar.projectKey=${{ vars.SONAR_PROJECT_KEY }}
+            ${{ vars.SONAR_ORGANIZATION != '' && format('-Dsonar.organization={0}', vars.SONAR_ORGANIZATION) || '' }}
+            -Dsonar.sources=backend/src,frontend/src
+            -Dsonar.tests=backend/tests,frontend/tests
+            -Dsonar.javascript.lcov.reportPaths=.coverage/backend.lcov,.coverage/frontend.lcov
+            -Dsonar.qualitygate.wait=true
+
+  quality:
+    name: 2 · Quality gate
+    needs: [prepare, lint, sast, unit, sonar]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          LINT: ${{ needs.lint.result }}
+          SAST: ${{ needs.sast.result }}
+          UNIT: ${{ needs.unit.result }}
+          SONAR: ${{ needs.sonar.result }}
+          EXTERNAL_SCANS: ${{ needs.prepare.outputs.external-scans }}
+        run: |
+          [[ "$LINT" == success && "$SAST" == success && "$UNIT" == success ]]
+          if [[ "$EXTERNAL_SCANS" == true ]]; then
+            [[ "$SONAR" == success ]]
+          else
+            [[ "$SONAR" == skipped ]]
+            echo 'SonarQube is unavailable for this event.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  test:
+    name: 3 · SCA (${{ matrix.component }})
+    needs: [prepare, quality]
+    # SonarQube can be skipped on PRs. Check the jobs that this stage needs directly.
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.quality.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        component: [backend, frontend]
+    defaults:
+      run:
+        working-directory: ${{ matrix.component }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
       - name: Bun audit
-        if: success() || failure()
         run: bun audit --audit-level=high
 
   integration:
@@ -505,7 +552,7 @@ jobs:
   release:
     name: 5–6 · Deploy and smoke staging
     needs: [backend, frontend, scan, e2e, publish]
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && vars.STAGING_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: staging
