@@ -161,7 +161,7 @@ jobs:
         if: matrix.component == 'frontend'
         run: |
           bun test --coverage --coverage-reporter=lcov --coverage-dir="$RUNNER_TEMP/lcov" \
-            tests/portal-url.test.mjs tests/portal-attachment.test.mjs
+            tests/portal-url.test.mjs tests/portal-attachment.test.mjs tests/home-map.test.mjs
       - name: Make LCOV source paths relative to the repository
         env:
           COMPONENT: ${{ matrix.component }}
