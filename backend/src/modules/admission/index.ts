@@ -1,5 +1,16 @@
-import { Module } from "@medusajs/framework/utils"
+import type { LoaderOptions } from "@medusajs/framework/types"
+import { ContainerRegistrationKeys, Module } from "@medusajs/framework/utils"
+import { portalMetrics } from "../../lib/portal-metrics"
+import { observePostgresPool, type PostgresPool } from "../../lib/postgres-pool-metrics"
 import AdmissionService from "./service"
 
+async function loadPoolMetrics({ container }: LoaderOptions) {
+  if (!process.env.METRICS_TOKEN_FILE && process.env.LOCAL_METRICS_ENABLED !== "true") return
+  const connection = container.resolve<{ client?: { pool?: PostgresPool } } | undefined>(
+    ContainerRegistrationKeys.PG_CONNECTION, { allowUnregistered: true },
+  )
+  if (connection?.client?.pool) observePostgresPool(connection.client.pool, portalMetrics)
+}
+
 export const ADMISSION_MODULE = "admission"
-export default Module(ADMISSION_MODULE, { service: AdmissionService })
+export default Module(ADMISSION_MODULE, { service: AdmissionService, loaders: [loadPoolMetrics] })

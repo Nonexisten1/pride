@@ -96,6 +96,9 @@ jobs:
         run: |
           bun install --frozen-lockfile
           bun run typecheck
+      - name: Monitoring collector tests
+        if: matrix.component == 'backend'
+        run: python3 deploy/monitoring/test_collectors.py
 
   sast:
     name: 2 · CodeQL SAST
@@ -601,12 +604,13 @@ jobs:
           bundle=".monitoring-$GITHUB_SHA.tar.gz"
           if [[ -n "$STAGING_GRAFANA_URL" ]]; then
             files=$(mktemp -d)
-            install -Dm644 deploy/monitoring/prometheus.yml "$files/monitoring/prometheus.yml"
+            install -d "$files/monitoring"
+            install -m644 deploy/monitoring/prometheus.yml deploy/monitoring/container_metrics.py "$files/monitoring/"
             cp deploy/monitoring.compose.yaml "$files/"
             mkdir -p "$files/monitoring/grafana/dashboards"
             cp -R backend/monitoring/grafana/provisioning "$files/monitoring/grafana/"
-            jq '.uid = "pride-staging" | .title = "Pride · staging" | .panels |= map(select(.id <= 4)) | .panels[0].targets[0].expr = "up{job=\"medusa\"}"' \
-              backend/monitoring/grafana/dashboards/local.json > "$files/monitoring/grafana/dashboards/staging.json"
+            python3 deploy/monitoring/staging_dashboard.py backend/monitoring/grafana/dashboards/local.json \
+              "$files/monitoring/grafana/dashboards/staging.json"
             tar -C "$files" -czf "$RUNNER_TEMP/$bundle" monitoring.compose.yaml monitoring
             scp "${ssh_options[@]}" "$RUNNER_TEMP/$bundle" "$STAGING_USER@$STAGING_HOST:$STAGING_PATH/$bundle"
           fi
@@ -618,6 +622,10 @@ jobs:
             [[ $(curl -fsS --retry 20 --retry-all-errors --retry-delay 3 --max-time 10 \
               --retry-max-time 90 -o /dev/null -w '%{http_code}' -- "$url") == 200 ]]
           done
+          if [[ -n "$STAGING_GRAFANA_URL" ]]; then
+            curl -fsS --retry 3 --retry-all-errors --retry-delay 2 --retry-max-time 20 --max-time 10 \
+              -o /dev/null "${STAGING_BACKEND_HEALTH_URL%/health}/portal/public-catalog?limit=1"
+          fi
           ssh -i "$HOME/.ssh/staging" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=10 \
             "$STAGING_USER@$STAGING_HOST" bash -s -- smoke "$STAGING_PATH" "$BACKEND_IMAGE" "$FRONTEND_IMAGE" "${STAGING_GRAFANA_URL:--}" < deploy/staging.sh
           if [[ -n "$STAGING_GRAFANA_URL" ]]; then

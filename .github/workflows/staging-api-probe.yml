@@ -1,0 +1,53 @@
+name: Staging external API probe
+
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: staging-api-probe
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    if: github.ref == 'refs/heads/main' && vars.STAGING_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    environment:
+      name: staging
+      deployment: false
+    steps:
+      - uses: actions/checkout@v6
+        if: vars.STAGING_GRAFANA_URL != ''
+        with:
+          persist-credentials: false
+      - name: Probe public HTTPS and send metrics to staging
+        if: vars.STAGING_GRAFANA_URL != ''
+        env:
+          STAGING_HOST: ${{ vars.STAGING_HOST }}
+          STAGING_USER: ${{ vars.STAGING_USER }}
+          STAGING_PATH: ${{ vars.STAGING_PATH }}
+          STAGING_BACKEND_HEALTH_URL: ${{ vars.STAGING_BACKEND_HEALTH_URL }}
+          SSH_KEY: ${{ secrets.STAGING_SSH_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.STAGING_KNOWN_HOSTS }}
+        run: |
+          : "${SSH_KEY:?Set the staging SSH key}"
+          : "${SSH_KNOWN_HOSTS:?Set the staging known_hosts entry}"
+          [[ "$STAGING_USER" =~ ^[a-z_][a-z0-9_-]*$ && "$STAGING_HOST" =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ ]]
+          [[ "$STAGING_PATH" =~ ^/[a-zA-Z0-9._/-]+$ ]]
+          [[ "$STAGING_BACKEND_HEALTH_URL" =~ ^https://[a-zA-Z0-9][a-zA-Z0-9.-]*/health/?$ ]]
+          install -m 700 -d "$HOME/.ssh"
+          (umask 077; printf '%s\n' "$SSH_KEY" > "$HOME/.ssh/staging"; printf '%s\n' "$SSH_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts")
+          health_url=${STAGING_BACKEND_HEALTH_URL%/}
+          probe="$RUNNER_TEMP/external-api.prom"
+          python3 deploy/monitoring/external_probe.py "${health_url%/health}/portal/callback-hours" > "$probe"
+          cat "$probe"
+          textfile="$STAGING_PATH/monitoring/textfile"
+          ssh -i "$HOME/.ssh/staging" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=10 \
+            "$STAGING_USER@$STAGING_HOST" \
+            "tmp=\$(mktemp '$textfile/.external-api.XXXXXXXX') && cat > \"\$tmp\" && chmod 0644 \"\$tmp\" && mv -fT -- \"\$tmp\" '$textfile/external-api.prom'" < "$probe"
+          grep -qx 'staging_api_probe_success 1' "$probe"

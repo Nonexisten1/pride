@@ -20,6 +20,44 @@ services:
       - prompp-data:/prometheus
     secrets:
       - metrics-token
+    networks: [default, metrics-collectors]
+
+  node-exporter:
+    image: quay.io/prometheus/node-exporter:v1.10.2
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    command:
+      - --path.procfs=/host/proc
+      - --path.sysfs=/host/sys
+      - --collector.disable-defaults
+      - --collector.cpu
+      - --collector.meminfo
+      - --collector.diskstats
+      - --collector.textfile
+      - --collector.textfile.directory=/textfile
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - ./monitoring/textfile:/textfile:ro
+    networks: [metrics-collectors]
+
+  container-metrics:
+    image: python:3.13.18-alpine3.23
+    restart: unless-stopped
+    labels:
+      pride.container-metrics.config-digest: ${CONTAINER_METRICS_DIGEST:-}
+    read_only: true
+    cap_drop: [ALL]
+    network_mode: none
+    cgroup: host
+    user: "${MONITORING_UID:-65534}:${MONITORING_GID:-65534}"
+    command: [python, /opt/monitoring/container_metrics.py]
+    volumes:
+      - /sys/fs/cgroup:/host/cgroup:ro
+      - ./monitoring/cgroups:/config:ro
+      - ./monitoring/textfile:/textfile
+      - ./monitoring/container_metrics.py:/opt/monitoring/container_metrics.py:ro
 
   grafana:
     image: grafana/grafana:13.3.2-ubuntu
@@ -43,6 +81,10 @@ services:
 volumes:
   prompp-data:
   grafana-data:
+
+networks:
+  metrics-collectors:
+    internal: true
 
 secrets:
   metrics-token:
