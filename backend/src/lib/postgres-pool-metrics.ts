@@ -10,18 +10,18 @@ export function observePostgresPool(pool: PostgresPool, registry: Registry) {
   const connections = "portal_pg_pool_connections_in_use"
   if (registry.getSingleMetric(connections)) return
 
-  new Gauge({
+  registry.registerMetric(new Gauge({
     name: connections,
     help: "PostgreSQL connections checked out from the Medusa pool",
-    registers: [registry],
+    registers: [],
     collect() { this.set(pool.numUsed()) },
-  })
-  new Gauge({
+  }))
+  registry.registerMetric(new Gauge({
     name: "portal_pg_pool_pending_acquires",
     help: "Requests waiting for a PostgreSQL connection from the Medusa pool",
-    registers: [registry],
+    registers: [],
     collect() { this.set(pool.numPendingAcquires()) },
-  })
+  }))
   const duration = new Histogram({
     name: "portal_pg_pool_acquire_duration_seconds",
     help: "Time spent acquiring a PostgreSQL connection from the Medusa pool",
