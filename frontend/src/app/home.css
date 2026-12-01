@@ -1,6 +1,38 @@
 body:has(.pride-home) > .site-header { display: none; }
 body > main:has(> .pride-home) { width: 100%; padding: 0; }
 
+html:active-view-transition-type(pride-catalog-open, pride-catalog-close) {
+  &::view-transition-old(root) { display: none; }
+  &::view-transition-new(root) { animation: none; }
+}
+
+::view-transition-group(.pride-catalog-slide) { z-index: 1; }
+
+::view-transition-old(.pride-landing-slide),
+::view-transition-new(.pride-landing-slide) { animation: none; }
+
+@media (prefers-reduced-motion: no-preference) {
+  html:active-view-transition-type(pride-catalog-open)::view-transition-new(.pride-catalog-slide) {
+    animation: pride-catalog-slide 300ms ease-out both;
+  }
+
+  html:active-view-transition-type(pride-catalog-close)::view-transition-old(.pride-catalog-slide) {
+    /* Keep rows above the old viewport hidden as the snapshot moves down. */
+    clip-path: inset(var(--pride-catalog-scroll, 0px) 0 0);
+    animation: pride-catalog-slide 300ms ease-in both reverse;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(.pride-catalog-slide),
+  ::view-transition-new(.pride-catalog-slide) { animation: none; }
+}
+
+@keyframes pride-catalog-slide {
+  from { transform: translateY(100dvh); }
+  to { transform: translateY(0); }
+}
+
 .pride-home {
   --pride-gray: #e1dfe2;
   --pride-dark: #494949;
@@ -27,9 +59,35 @@ body > main:has(> .pride-home) { width: 100%; padding: 0; }
 .pride-nav :is(.pride-nav-contacts, .pride-account) { display: flex; align-items: center; gap: 8px; }
 .pride-nav-contacts { justify-self: start; font: 18px var(--home-playfair), serif; text-transform: uppercase; }
 .pride-account { justify-self: end; font-size: 14px; }
-.pride-nav-logo { display: grid; place-items: center; }
-.pride-nav-logo img { grid-area: 1 / 1; }
-.pride-nav-logo img:last-child { margin-top: 6px; }
+.pride-nav-logo { display: grid; place-items: center; width: 72px; aspect-ratio: 72 / 71; }
+.pride-nav-logo::before,
+.pride-nav-logo::after {
+  content: "";
+  grid-area: 1 / 1;
+  place-self: stretch;
+  border-radius: 50%;
+}
+.pride-nav-logo::before {
+  background:
+    radial-gradient(ellipse at 50% 10%, rgb(255 255 255 / 24%), transparent 45%),
+    rgb(255 255 255 / 35%);
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 28%),
+    inset 0 -2px 3px rgb(45 32 19 / 16%),
+    0 2px 6px rgb(45 32 19 / 16%);
+  backdrop-filter: blur(2px) saturate(1.25);
+}
+.pride-nav-logo::after {
+  background: conic-gradient(
+    white,
+    transparent 82deg 98deg,
+    rgb(255 255 255 / 90%) 180deg,
+    transparent 262deg 278deg,
+    white
+  );
+  mask-image: radial-gradient(closest-side, transparent calc(100% - 2px), #000 calc(100% - 1px));
+}
+.pride-nav-logo img { grid-area: 1 / 1; z-index: 1; margin-top: 6px; }
 
 .pride-landing { position: relative; }
 .pride-landing .pride-top { position: absolute; inset: 0 0 auto; background: transparent; }

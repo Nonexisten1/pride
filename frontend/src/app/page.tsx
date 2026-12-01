@@ -2,10 +2,11 @@ import Image from "next/image"
 import Link from "next/link"
 import { HomeBanner } from "./home-banner"
 import { HomeMap } from "./home-map"
+import { PrideCatalogLink, RestoreHomeScroll } from "./pride-catalog-navigation"
 import { PrideSite, prideAssets as assets } from "./pride-site"
 
 const categories = [
-  { name: "Хозяйственные", image: "img.png", description: "Используется для мытья посуды\nи поддержания чистоты в доме.\nЭргономичная упаковка.", href: "/products" },
+  { name: "Хозяйственные", image: "img.png", description: "Используется для мытья посуды\nи поддержания чистоты в доме.\nЭргономичная упаковка.", href: "/products" as const },
   { name: "Для тела и бани", image: "img1.png", description: "Многообразие форм и цвета.\nБережный уход за любым типом кожи." },
   { name: "Салфетки и тряпки", image: "img2.png", description: "Из вискозы, микрофибры,\nцеллюлозы, бамбукового волокна.\nДля влажной и сухой уборки." },
   { name: "Автомобильные", image: "img3.png", description: "Лучший выбор для любого авто.\nВысокое и деликатное очищение\nкузова, стёкол и дисков." },
@@ -19,6 +20,7 @@ const articles = [
 
 export default function Home() {
   return <PrideSite>
+    <RestoreHomeScroll />
     <HomeBanner />
 
     <section className="pride-wrap" aria-labelledby="home-title">
@@ -33,7 +35,7 @@ export default function Home() {
             <p>{description}</p>
           </>
           return href
-            ? <Link className="pride-category" key={name} href={href}>{contents}</Link>
+            ? <PrideCatalogLink className="pride-category" key={name} href={href}>{contents}</PrideCatalogLink>
             : <article className="pride-category" key={name}>{contents}</article>
         })}
       </div>
