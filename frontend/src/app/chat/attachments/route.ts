@@ -14,7 +14,8 @@ export async function GET(request: Request) {
   const token = await session(company ? "user" : "customer")
   if (!token) return new Response(null, { status: 401, headers })
   try {
-    const file = await portalResponse(`${chatApi(company)}/attachments?message_id=${message}`, { token })
+    const params = new URLSearchParams({ message_id: message })
+    const file = await portalResponse(`${chatApi(company)}/attachments?${params}`, { token })
     const contentType = file.headers.get("content-type")
     const disposition = file.headers.get("content-disposition")
     if (!contentType || !types.has(contentType) || !disposition?.startsWith("attachment;")) {

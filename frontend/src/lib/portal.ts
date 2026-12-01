@@ -1,5 +1,6 @@
 import "server-only"
 import { cookies } from "next/headers"
+import { portalUrl } from "./portal-url"
 
 export type Role = "customer" | "user"
 
@@ -33,7 +34,7 @@ export class PortalError extends Error {
 }
 
 export async function portalResponse(path: string, options: { token?: string; body?: object } = {}) {
-  const response = await fetch(new URL(path, process.env.MEDUSA_URL ?? "http://127.0.0.1:9000"), {
+  const response = await fetch(portalUrl(path, process.env.MEDUSA_URL ?? "http://127.0.0.1:9000"), {
     method: options.body ? "POST" : "GET",
     body: options.body ? JSON.stringify(options.body) : undefined,
     headers: {
