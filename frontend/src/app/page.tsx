@@ -7,7 +7,7 @@ import { PrideSite, prideAssets as assets } from "./pride-site"
 
 const categories = [
   { name: "Хозяйственные", image: "img.png", description: "Используется для мытья посуды\nи поддержания чистоты в доме.\nЭргономичная упаковка.", href: "/products" as const },
-  { name: "Для тела и бани", image: "img1.png", description: "Многообразие форм и цвета.\nБережный уход за любым типом кожи." },
+  { name: "Для тела и бани", image: "img1.png", description: "Многообразие форм и цвета.\nБережный уход за любым типом\u00a0кожи." },
   { name: "Салфетки и тряпки", image: "img2.png", description: "Из вискозы, микрофибры,\nцеллюлозы, бамбукового волокна.\nДля влажной и сухой уборки." },
   { name: "Автомобильные", image: "img3.png", description: "Лучший выбор для любого авто.\nВысокое и деликатное очищение\nкузова, стёкол и дисков." },
 ]
