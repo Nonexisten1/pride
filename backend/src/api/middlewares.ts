@@ -9,7 +9,7 @@ async function staffGate(req: MedusaRequest, _res: MedusaResponse, next: MedusaN
   if (req.method === "OPTIONS" || path === "/admin/feature-flags" || path === "/admin/invites/accept") return next()
   const staff = await staffFor(req)
   if (staff.role === "manager" && !["/admin/users/me", "/admin/modules"].includes(path) &&
-    !(req.method === "GET" && path === "/admin/portal/catalog") &&
+    !(req.method === "GET" && ["/admin/portal/catalog", "/admin/portal/me"].includes(path)) &&
     !/^\/admin\/portal\/companies(?:\/[^/]+(?:\/(?:decision|invite|members|disable-member|chat(?:\/attachments)?))?)?$/.test(path) &&
     !/^\/admin\/portal\/orders(?:\/[^/]+(?:\/(?:confirm|pay|ship|documents-sent|messages|proposal))?)?$/.test(path)) throw forbidden()
   next()

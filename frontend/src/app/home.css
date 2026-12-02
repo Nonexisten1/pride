@@ -33,6 +33,29 @@ html:active-view-transition-type(pride-catalog-open, pride-catalog-close) {
   to { transform: translateY(0); }
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  html:active-view-transition-type(pride-product-open, pride-product-close) {
+    & .pride-product-detail-grid { view-transition-name: pride-product-panel; }
+    &::view-transition-group(root) { animation: none; }
+    &::view-transition-group(pride-product-panel) { z-index: 1; }
+    &::view-transition-old(root) { animation: pride-product-fade-out 300ms linear both; }
+  }
+  html:active-view-transition-type(pride-product-open)::view-transition-new(pride-product-panel) {
+    animation: pride-catalog-slide 300ms ease-out both;
+  }
+  html:active-view-transition-type(pride-product-close)::view-transition-old(pride-product-panel) {
+    animation: pride-catalog-slide 300ms ease-in reverse both;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:active-view-transition-type(pride-product-open, pride-product-close) {
+    &::view-transition-group(*), &::view-transition-old(*), &::view-transition-new(*) { animation: none; }
+  }
+}
+
+@keyframes pride-product-fade-out { to { opacity: 0; } }
+
 .pride-home {
   --pride-gray: #e1dfe2;
   --pride-dark: #494949;
@@ -53,21 +76,41 @@ html:active-view-transition-type(pride-catalog-open, pride-catalog-close) {
 .pride-nav {
   height: 75px;
   display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
 }
-.pride-nav :is(.pride-nav-contacts, .pride-account) { display: flex; align-items: center; gap: 8px; }
+.pride-nav :is(.pride-nav-contacts, .pride-account) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  min-height: 38px;
+  padding: 5px 9px;
+}
+.pride-nav :is(.pride-nav-contacts, .pride-account) img { flex: none; }
 .pride-nav-contacts { justify-self: start; font: 18px var(--home-playfair), serif; text-transform: uppercase; }
 .pride-account { justify-self: end; font-size: 14px; }
-.pride-nav-logo { display: grid; place-items: center; width: 72px; aspect-ratio: 72 / 71; }
-.pride-nav-logo::before,
-.pride-nav-logo::after {
-  content: "";
-  grid-area: 1 / 1;
-  place-self: stretch;
-  border-radius: 50%;
+.pride-account-text { display: grid; min-width: 0; text-align: right; line-height: 1.15; overflow-wrap: anywhere; }
+.pride-account-text strong {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-weight: 600;
 }
-.pride-nav-logo::before {
+.pride-nav-logo { display: grid; place-items: center; width: 72px; aspect-ratio: 72 / 71; }
+.pride-nav-glass { position: relative; isolation: isolate; border-radius: 10px; }
+.pride-nav-logo.pride-nav-glass { border-radius: 50%; }
+.pride-nav-glass::before,
+.pride-nav-glass::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.pride-nav-glass::before {
   background:
     radial-gradient(ellipse at 50% 10%, rgb(255 255 255 / 24%), transparent 45%),
     rgb(255 255 255 / 35%);
@@ -77,7 +120,7 @@ html:active-view-transition-type(pride-catalog-open, pride-catalog-close) {
     0 2px 6px rgb(45 32 19 / 16%);
   backdrop-filter: blur(2px) saturate(1.25);
 }
-.pride-nav-logo::after {
+.pride-nav-glass::after {
   background: conic-gradient(
     white,
     transparent 82deg 98deg,
@@ -87,15 +130,16 @@ html:active-view-transition-type(pride-catalog-open, pride-catalog-close) {
   );
   mask-image: radial-gradient(closest-side, transparent calc(100% - 2px), #000 calc(100% - 1px));
 }
+.pride-nav-glass:not(.pride-nav-logo)::after {
+  background: linear-gradient(160deg, #fff9, transparent 75%);
+  mask-image: none;
+  inset: 1px;
+  border: 1px solid #fff3;
+}
 .pride-nav-logo img { grid-area: 1 / 1; z-index: 1; margin-top: 6px; }
 
 .pride-landing { position: relative; }
 .pride-landing .pride-top { position: absolute; inset: 0 0 auto; background: transparent; }
-.pride-landing .pride-nav :is(.pride-nav-contacts, .pride-account) {
-  min-height: 38px;
-  padding-inline: 9px;
-  background: rgb(255 255 255 / 60%);
-}
 .pride-banner { position: relative; min-height: 693px; isolation: isolate; }
 .pride-banner-slides, .pride-banner-slide { position: absolute; inset: 0; }
 .pride-banner-slide {
@@ -293,7 +337,8 @@ html:active-view-transition-type(pride-catalog-open, pride-catalog-close) {
 }
 @media (max-width: 720px) {
   .pride-wrap { width: calc(100% - 32px); }
-  .pride-nav-contacts, .pride-account { font-size: 12px; }
+  .pride-nav :is(.pride-nav-contacts, .pride-account) { font-size: 12px; gap: 5px; padding-inline: 6px; }
+  .pride-account-text strong { display: block; white-space: nowrap; text-overflow: ellipsis; }
   .pride-account img { width: 20px; height: 20px; }
   .pride-nav-logo { width: 56px; }
   .pride-banner { min-height: 590px; }

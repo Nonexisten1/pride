@@ -13,6 +13,8 @@
 }
 .pride-product-categories strong { font-weight: 600; }
 .pride-product-grid { position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 30px 13px; }
+.pride-product-link { display: block; }
+.pride-product-link:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
 .pride-product-photo { position: relative; aspect-ratio: 290 / 400; overflow: hidden; background: #f2f2f2; }
 .pride-product-photo .pride-product-image { object-fit: cover; }
 .pride-product-hover { display: none; }
@@ -28,7 +30,7 @@
     pointer-events: none;
     transition: opacity var(--pride-motion) ease-out;
   }
-  .pride-product-photo:hover .pride-product-hover { opacity: 1; }
+  .pride-product-link:is(:hover, :focus-visible) .pride-product-hover { opacity: 1; }
 }
 .pride-product-mark { position: absolute; inset: 13px 16px auto auto; }
 .pride-product-copy { min-height: 90px; padding: 21px 0 12px; }

@@ -25,12 +25,19 @@ export type Member = {
   expires_at: string | null
 }
 
+export type CustomerAccount = { company: Company; email: string }
+
 export type Invitation = { token: string; email: string; expires_at: string }
 
 export class PortalError extends Error {
   constructor(readonly status: number) {
     super(`Portal returned ${status}`)
   }
+}
+
+export function portalUnavailable(error: unknown) {
+  return error instanceof PortalError && (error.status === 429 || error.status >= 500) ||
+    error instanceof TypeError || error instanceof DOMException && error.name === "TimeoutError"
 }
 
 export async function portalResponse(path: string, options: { token?: string; body?: object } = {}) {

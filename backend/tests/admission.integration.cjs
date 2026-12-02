@@ -37,6 +37,9 @@ test("company admission binds email and manager, isolates staff and consumes an 
   const admin = await login(process.env.SMOKE_ADMIN_EMAIL, process.env.SMOKE_ADMIN_PASSWORD)
   const managerA = await login(fixtures.managers[0].email, fixtures.managers[0].password)
   const managerB = await login(fixtures.managers[1].email, fixtures.managers[1].password)
+  assert.equal((await call("/admin/portal/me")).status, 401)
+  assert.deepEqual((await call("/admin/portal/me", { token: admin })).data, { role: "administrator" })
+  assert.deepEqual((await call("/admin/portal/me", { token: managerA })).data, { role: "manager" })
   const staffPath = "/admin/portal/staff"
   const self = await call("/admin/users/me", { token: admin })
   assert.equal(self.status, 200)
@@ -48,6 +51,7 @@ test("company admission binds email and manager, isolates staff and consumes an 
   const employee = fixtures.unassignedStaff
   assert.ok(employee, "Regenerate the admission fixtures")
   const employeeToken = await login(employee.email, employee.password)
+  assert.equal((await call("/admin/portal/me", { token: employeeToken })).status, 403)
   assert.equal((await call("/admin/portal/companies", { token: employeeToken })).status, 403)
   const invitationPath = staffPath + "/invitations"
   const manage = (operation, email, extra = {}, token = admin) => call(invitationPath, {
@@ -285,7 +289,9 @@ test("company admission binds email and manager, isolates staff and consumes an 
   assert.equal((await accept({ token: oldTeammateInvite.data.token, password })).status, 400)
   assert.equal((await accept({ token: pendingInvite.data.token, password })).status, 201)
   const teammate = await login(teammateEmail, password, "customer")
-  assert.equal((await call("/portal/me", { token: teammate })).data.company.id, id)
+  const teammateProfile = await call("/portal/me", { token: teammate })
+  assert.equal(teammateProfile.data.company.id, id)
+  assert.equal(teammateProfile.data.email, teammateEmail, "Account shows the current buyer's email")
   const team = await call(`/admin/portal/companies/${id}/members`, { token: managerB })
   assert.equal(team.status, 200)
   const member = team.data.members.find(item => item.email === teammateEmail)

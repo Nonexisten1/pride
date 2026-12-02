@@ -1,9 +1,9 @@
-import { createHash } from "node:crypto"
 import Image from "next/image"
 import Link from "next/link"
 import { redirect } from "next/navigation"
 import { portal, PortalError, session } from "../../lib/portal"
 import { rub } from "../../lib/orders"
+import { orderDraftKey } from "../../lib/order-draft-key"
 import { limit, pageOffset, Pagination } from "../pagination"
 import { AddLine, OrderDraft } from "./draft"
 
@@ -38,7 +38,7 @@ export default async function Catalog({ searchParams }: { searchParams: Promise<
     if (error instanceof PortalError && [401, 403].includes(error.status)) redirect("/login")
     throw error
   }
-  const storageKey = "pride-draft:" + createHash("sha256").update(token).digest("hex")
+  const storageKey = orderDraftKey(token)
   return <>
     <div className="flex flex-wrap gap-5">
       <Link href="/account" prefetch={false}>Кабинет компании</Link>

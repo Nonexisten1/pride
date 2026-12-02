@@ -46,3 +46,66 @@ test("the catalog logo opens the top of home when the catalog was opened directl
   await expect(page).toHaveURL(browserBaseURL + "/")
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0)
 })
+
+test("the product panel slides while the rest fades, then returns to the same catalog scroll", async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 640 })
+  await page.goto(browserBaseURL + "/products")
+  const products = page.locator("a.pride-product-link")
+  test.skip(await products.count() === 0, "Requires a published public product")
+  const product = products.last()
+  await product.scrollIntoViewIfNeeded()
+  const catalogScroll = await page.evaluate(() => window.scrollY)
+  expect(catalogScroll).toBeGreaterThan(0)
+  const href = await product.getAttribute("href")
+  await page.evaluate(() => {
+    window.productAnimations = []
+    document.addEventListener("animationstart", event => {
+      if (["pride-product-fade-out", "pride-catalog-slide"].includes(event.animationName)) {
+        window.productAnimations.push({
+          name: event.animationName,
+          layer: event.pseudoElement,
+          direction: getComputedStyle(document.documentElement, event.pseudoElement).animationDirection,
+        })
+      }
+    })
+  })
+
+  await product.click()
+  await expect(page).toHaveURL(browserBaseURL + href)
+  await expect.poll(() => page.evaluate(() => window.productAnimations)).toEqual(expect.arrayContaining([
+    { name: "pride-catalog-slide", layer: "::view-transition-new(pride-product-panel)", direction: "normal" },
+    { name: "pride-product-fade-out", layer: "::view-transition-old(root)", direction: "normal" },
+  ]))
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0)
+  await page.waitForFunction(() => !document.documentElement.matches(":active-view-transition"))
+  await page.evaluate(() => { window.productAnimations = [] })
+
+  await page.getByRole("link", { name: "Все товары" }).click()
+  await expect(page).toHaveURL(browserBaseURL + "/products")
+  await expect.poll(() => page.evaluate(() => window.productAnimations)).toEqual(expect.arrayContaining([
+    { name: "pride-catalog-slide", layer: "::view-transition-old(pride-product-panel)", direction: "reverse" },
+    { name: "pride-product-fade-out", layer: "::view-transition-old(root)", direction: "normal" },
+  ]))
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(catalogScroll)
+})
+
+test("reduced motion leaves product navigation instant", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" })
+  await page.goto(browserBaseURL + "/products")
+  const products = page.locator("a.pride-product-link")
+  test.skip(await products.count() === 0, "Requires a published public product")
+  await page.evaluate(() => {
+    window.viewAnimations = []
+    document.addEventListener("animationstart", event => {
+      if (event.pseudoElement.startsWith("::view-transition")) window.viewAnimations.push(event.animationName)
+    })
+  })
+  const href = await products.first().getAttribute("href")
+  await products.first().click()
+  await expect(page).toHaveURL(browserBaseURL + href)
+  await page.waitForFunction(() => !document.documentElement.matches(":active-view-transition"))
+  await page.getByRole("link", { name: "Все товары" }).click()
+  await expect(page).toHaveURL(browserBaseURL + "/products")
+  await page.waitForFunction(() => !document.documentElement.matches(":active-view-transition"))
+  expect(await page.evaluate(() => window.viewAnimations)).toEqual([])
+})

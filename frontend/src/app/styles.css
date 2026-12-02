@@ -10,6 +10,7 @@ main { padding-block: clamp(2rem, 6vw, 5rem); }
 h1, h2 { font-family: Georgia, serif; line-height: 1.08; }
 h1 { font-size: clamp(2.65rem, 6vw, 6rem); letter-spacing: -.06em; overflow-wrap: anywhere; margin-bottom: 1.1rem; }
 h2 { font-size: clamp(1.55rem, 2.5vw, 2.2rem); letter-spacing: -.035em; margin-bottom: .85rem; }
+.buyer-account-title h1 { font-size: clamp(2.35rem, 5vw, 4.5rem); }
 p { line-height: 1.55; }
 a { text-decoration: underline; text-underline-offset: .23em; }
 :focus-visible { outline: 2px solid #185f48; outline-offset: 4px; }

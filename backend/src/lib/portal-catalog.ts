@@ -6,6 +6,7 @@ import { parse } from "./admission"
 const pagination = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(30),
   offset: z.coerce.number().int().min(0).max(100000).default(0),
+  handle: z.string().min(1).max(200).optional(),
 }).strict()
 
 export const variantPriceFields = [
@@ -43,13 +44,13 @@ type CatalogProduct = {
 }
 
 export async function listCatalog(req: MedusaRequest) {
-  const { limit, offset } = parse(pagination, req.query)
+  const { limit, offset, handle } = parse(pagination, req.query)
   const query = req.scope.resolve(ContainerRegistrationKeys.QUERY)
   const { data, metadata } = await query.graph({
     entity: "product",
     fields: ["id", "title", "handle", "description", "thumbnail", "variants.id", "variants.title", "variants.sku",
       ...variantPriceFields.map(field => `variants.${field}` as const)],
-    filters: { status: "published" },
+    filters: { status: "published", ...(handle ? { handle } : {}) },
     pagination: { skip: offset, take: limit, order: { id: "DESC" } },
   })
   const products = (data as unknown as CatalogProduct[]).map(({ variants, ...product }) => ({
@@ -59,8 +60,6 @@ export async function listCatalog(req: MedusaRequest) {
   }))
   return { products, currency_code: "rub", count: metadata!.count, limit, offset }
 }
-
-const publicPagination = pagination.extend({ handle: z.string().min(1).max(200).optional() })
 
 type PublicCatalogSource = Pick<CatalogProduct, "id" | "title" | "handle" | "description"> & {
   images: { id: string; url: string; rank: number; metadata?: Record<string, unknown> | null }[]
@@ -102,7 +101,7 @@ function publicProduct(product: PublicCatalogSource) {
 }
 
 export async function listPublicCatalog(req: MedusaRequest) {
-  const { limit, offset, handle } = parse(publicPagination, req.query)
+  const { limit, offset, handle } = parse(pagination, req.query)
   const query = req.scope.resolve(ContainerRegistrationKeys.QUERY)
   const { data, metadata } = await query.graph({
     entity: "product",
