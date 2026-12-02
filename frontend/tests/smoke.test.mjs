@@ -86,6 +86,20 @@ test("public pages work and protected pages redirect to the correct sign-in", as
     assert.ok(products.text.includes(`data-product-handle="${product.handle}"`), product.handle)
     assert.ok(products.text.includes(`href="/products/${encodeURIComponent(product.handle)}"`), product.handle)
   }
+  const categories = new Map(catalog.flatMap(product => (product.categories ?? [])
+    .map(category => [category.id, category])))
+  const orderedCategories = [...categories.values()].sort((a, b) => a.rank - b.rank || a.id.localeCompare(b.id))
+  const categoryLinks = [...products.text.matchAll(/href="\/products\?category=([^"]+)"/g)]
+  assert.deepEqual(categoryLinks.map(match => decodeURIComponent(match[1])), orderedCategories.map(category => category.id))
+  for (const category of orderedCategories) {
+    const url = `/products?category=${encodeURIComponent(category.id)}`
+    const filtered = await expectPage(url, "Каталог товаров")
+    assert.ok(filtered.text.includes(`href="${url}" aria-current="page"`) ||
+      filtered.text.includes(`aria-current="page" href="${url}"`))
+    const handles = [...filtered.text.matchAll(/data-product-handle="([^"]+)"/g)].map(match => match[1])
+    assert.deepEqual(handles, catalog.filter(product => product.categories?.some(entry => entry.id === category.id))
+      .map(product => product.handle))
+  }
   if (catalog[0]) {
     const detail = await expectPage(`/products/${encodeURIComponent(catalog[0].handle)}`, "Регистрация")
     assert.ok(detail.text.includes('href="/apply"'))

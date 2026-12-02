@@ -3,6 +3,16 @@ import { browserBaseURL } from "./browser-helpers.mjs"
 
 test.use({ reducedMotion: "no-preference" })
 
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    const start = document.startViewTransition.bind(document)
+    document.startViewTransition = options => {
+      const storefrontTransition = options.types?.some(type => type.startsWith("pride-"))
+      return start(storefrontTransition ? { ...options, types: [] } : options)
+    }
+  })
+})
+
 test("the catalog logo restores the exact home scroll position as the catalog slides down", async ({ page }) => {
   await page.goto(browserBaseURL)
   const firstCategory = page.locator("a.pride-category").first()
@@ -36,6 +46,7 @@ test("the catalog logo restores the exact home scroll position as the catalog sl
   expect(await page.evaluate(() => window.catalogClip)).toBe(catalogScroll)
   await page.waitForFunction(() => !document.documentElement.matches(":active-view-transition"))
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(homeScroll)
+  await expect(page.locator("html")).not.toHaveAttribute("data-pride-catalog-motion")
 })
 
 test("the catalog logo opens the top of home when the catalog was opened directly", async ({ page }) => {
@@ -47,7 +58,7 @@ test("the catalog logo opens the top of home when the catalog was opened directl
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0)
 })
 
-test("the product panel slides while the rest fades, then returns to the same catalog scroll", async ({ page }) => {
+test("the product panel slides and restores catalog scroll even without navigation transition types", async ({ page }) => {
   await page.setViewportSize({ width: 1200, height: 640 })
   await page.goto(browserBaseURL + "/products")
   const products = page.locator("a.pride-product-link")

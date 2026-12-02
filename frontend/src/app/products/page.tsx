@@ -11,7 +11,10 @@ export const metadata: Metadata = { title: "Хозяйственные това�
 
 const assets = "/pride-catalog/"
 const photoSizes = "(max-width: 620px) 50vw, (max-width: 960px) 33vw, 290px"
-export default async function Products() {
+export default async function Products({ searchParams }: {
+  searchParams: Promise<{ category?: string | string[] }>
+}) {
+  const { category } = await searchParams
   const products: PublicProduct[] = []
   let offset: number | null = 0
   do {
@@ -21,6 +24,16 @@ export default async function Products() {
     offset = page.next_offset
   } while (offset !== null)
 
+  const categories = new Map<string, NonNullable<PublicProduct["categories"]>[number]>()
+  for (const product of products) {
+    for (const entry of product.categories ?? []) categories.set(entry.id, entry)
+  }
+  const sections = [...categories.values()].sort((a, b) => a.rank - b.rank || a.id.localeCompare(b.id))
+  const active = typeof category === "string" ? categories.get(category) : undefined
+  const visibleProducts = active
+    ? products.filter(product => product.categories?.some(entry => entry.id === active.id))
+    : products
+
   return <PrideSite catalog>
     <RestoreProductCatalogScroll />
     <section className="pride-wrap pride-products" aria-labelledby="products-title">
@@ -28,17 +41,19 @@ export default async function Products() {
       <nav className="pride-product-breadcrumbs" aria-label="Хлебные крошки">
         <Link href="/">Главная</Link>
         <Image src={assets + "imgVector2.svg"} alt="" width={108} height={1} />
-        <span aria-current="page">Все товары</span>
+        <Link href="/products" aria-current={active ? undefined : "page"}>Все товары</Link>
       </nav>
-      <ul className="pride-product-categories" aria-label="Категории товаров">
-        <li><strong>Хозяйственные</strong></li>
-        <li>Для тела и бани</li>
-        <li>Салфетки и тряпки</li>
-        <li>Автомобильные</li>
-      </ul>
+      {sections.length > 0 && <nav aria-label="Категории товаров">
+        <ul className="pride-product-categories">
+          {sections.map(({ id, name }) => <li key={id}>
+            <Link href={{ pathname: "/products", query: { category: id } }}
+              aria-current={active?.id === id ? "page" : undefined}>{name}</Link>
+          </li>)}
+        </ul>
+      </nav>}
       {products.length === 0 && <p>В каталоге пока нет опубликованных товаров.</p>}
       <ul className="pride-product-grid">
-        {products.map(({ id, handle, title, description, images: [photo, hoverPhoto] }) => (
+        {visibleProducts.map(({ id, handle, title, description, images: [photo, hoverPhoto] }) => (
           <li key={id} data-product-handle={handle}>
             <ProductLink className="pride-product-link" href={`/products/${encodeURIComponent(handle)}`}>
               <div className="pride-product-photo">

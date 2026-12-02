@@ -24,7 +24,11 @@ mock.module("next/navigation", () => ({
 }))
 mock.module("next/font/local", () => ({ default: ({ variable }) => ({ variable }) }))
 mock.module("next/link", () => ({
-  default: ({ children, href, className }) => createElement("a", { href, className }, children),
+  default: ({ children, href, className, "aria-current": current }) => createElement("a", {
+    className,
+    "aria-current": current,
+    href: typeof href === "string" ? href : `${href.pathname}?${new URLSearchParams(href.query)}`,
+  }, children),
 }))
 mock.module("next/image", () => ({
   default: ({ src, alt, className }) => createElement("img", { src, alt, className }),
@@ -162,18 +166,49 @@ test("the account and order history show the buyer's orders and keep profile nav
   await assert.rejects(Account, /redirect \/login/)
 })
 
-test("the storefront follows pagination and links each published product by its encoded handle", async () => {
+test("the storefront lists, sorts and filters products across catalog pages", async () => {
+  const renderCatalog = async category => renderSite(await Products({ searchParams: Promise.resolve({ category }) }))
   respond("/portal/public-catalog?limit=100&offset=0", { products: [], next_offset: null })
-  assert.match(await renderSite(await Products()), /В каталоге пока нет опубликованных товаров/)
-  respond("/portal/public-catalog?limit=100&offset=0", { products: [product], next_offset: 100 })
+  const empty = await renderCatalog()
+  assert.match(empty, /В каталоге пока нет опубликованных товаров/)
+  assert.doesNotMatch(empty, /pride-product-categories/)
+
+  const household = { id: "household", name: "Хозяйственные", rank: 0 }
+  const automotive = { id: "automotive", name: "Автомобильные", rank: 1 }
+  respond("/portal/public-catalog?limit=100&offset=0", {
+    products: [{ ...product, categories: [automotive, household] }],
+    next_offset: 100,
+  })
   respond("/portal/public-catalog?limit=100&offset=100", {
-    products: [{ ...product, id: "p2", handle: "cloth", images: product.images.slice(0, 1), description: null }],
+    products: [
+      { ...product, id: "p2", handle: "cloth", images: product.images.slice(0, 1), description: null, categories: [household] },
+      { ...product, id: "p3", handle: "without-category", images: product.images.slice(0, 1) },
+    ],
     next_offset: null,
   })
-  const html = await renderSite(await Products())
+  const html = await renderCatalog()
   assert.match(html, /href="\/products\/%D0%B3%D1%83%D0%B1%D0%BA%D0%B0"/)
   assert.match(html, /href="\/products\/cloth"/)
   assert.equal((html.match(/class="pride-product-hover"/g) ?? []).length, 1)
+
+  const cards = () => [...document.querySelectorAll("[data-product-handle]")].map(card => card.dataset.productHandle)
+  document.body.innerHTML = html
+  const tabs = [...document.querySelectorAll(".pride-product-categories a")]
+  assert.deepEqual(tabs.map(tab => tab.textContent), ["Хозяйственные", "Автомобильные"])
+  assert.deepEqual(cards(), [product.handle, "cloth", "without-category"])
+
+  document.body.innerHTML = await renderCatalog(new URL(tabs[0].href, "https://example.test").searchParams.get("category"))
+  assert.equal(document.querySelector('.pride-product-categories [aria-current="page"]').textContent, "Хозяйственные")
+  assert.deepEqual(cards(), [product.handle, "cloth"])
+  document.body.innerHTML = await renderCatalog("automotive")
+  assert.deepEqual(cards(), [product.handle])
+  const allProducts = document.querySelector('.pride-product-breadcrumbs a[href="/products"]')
+  assert.equal(allProducts.textContent, "Все товары")
+  assert.equal(allProducts.hasAttribute("aria-current"), false)
+
+  document.body.innerHTML = await renderCatalog("removed")
+  assert.deepEqual(cards(), [product.handle, "cloth", "without-category"])
+  assert.equal(document.querySelector('.pride-product-breadcrumbs [aria-current="page"]').textContent, "Все товары")
 })
 
 test("the product page keeps prices private and adds only approved catalog variants to the draft", async () => {

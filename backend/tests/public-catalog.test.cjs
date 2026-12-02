@@ -22,6 +22,12 @@ const readyProduct = {
   handle: "sponges",
   description: null,
   status: "published",
+  categories: [
+    { id: "pcat_public", name: "Household", rank: 2, is_active: true, is_internal: false, parent_category_id: null },
+    { id: "pcat_internal", name: "Internal", rank: 0, is_active: true, is_internal: true, parent_category_id: null },
+    { id: "pcat_inactive", name: "Inactive", rank: 0, is_active: false, is_internal: false, parent_category_id: null },
+    { id: "pcat_nested", name: "Nested", rank: 0, is_active: true, is_internal: false, parent_category_id: "pcat_public" },
+  ],
   images: [
     { id: "img_b", url: "https://example.com/second.jpg", rank: 2 },
     { id: "img_a", url: "https://example.com/first.jpg", rank: 1, metadata: { alt: "Лицевая сторона" } },
@@ -42,9 +48,11 @@ test("public catalog returns gallery and box contents without private prices or 
   let body
   await GET(req, { json: data => { body = data } })
   assert.deepEqual(graphRequest().filters, { status: "published", handle: "sponges" })
+  assert.ok(graphRequest().fields.includes("categories.parent_category_id"))
   assert.deepEqual(body, {
     products: [{
       id: "prod_sponges", title: "Губки", handle: "sponges", description: null,
+      categories: [{ id: "pcat_public", name: "Household", rank: 2 }],
       images: [
         { url: "https://example.com/first.jpg", alt: "Лицевая сторона" },
         { url: "https://example.com/second.jpg", alt: null },

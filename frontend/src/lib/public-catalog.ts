@@ -13,6 +13,7 @@ export type PublicProduct = {
   handle: string
   title: string
   description: string | null
+  categories?: { id: string; name: string; rank: number }[]
   images: [CatalogPhoto, ...CatalogPhoto[]]
   variants: [CatalogVariant, ...CatalogVariant[]]
 }
