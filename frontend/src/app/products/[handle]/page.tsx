@@ -1,0 +1,57 @@
+import { notFound } from "next/navigation"
+import Link from "next/link"
+import localFont from "next/font/local"
+import { portal, PortalError, session } from "../../../lib/portal"
+import { orderDraftKey } from "../../../lib/order-draft-key"
+import type { PublicCatalogPage } from "../../../lib/public-catalog"
+import { PrideContacts } from "../../pride-contacts"
+import { PrideSite } from "../../pride-site"
+import { OrderDraft } from "../../catalog/draft"
+import { ProductDetails } from "./product-details"
+import { ProductLink } from "../product-navigation"
+import "./product-details.css"
+
+const prata = localFont({ src: "../../../../public/pride-catalog/prata.ttf", variable: "--pride-prata" })
+
+type PrivateCatalogPage = {
+  products: { id: string; variants: { id: string; unit_amount_kopecks: number | null }[] }[]
+}
+
+export default async function ProductPage({ params }: { params: Promise<{ handle: string }> }) {
+  const { handle } = await params
+  if (!handle || handle.length > 200) notFound()
+  const query = new URLSearchParams({ handle, limit: "1" })
+  const [{ products: [product] }, token] = await Promise.all([
+    portal<PublicCatalogPage>(`/portal/public-catalog?${query}`),
+    session("customer"),
+  ])
+  if (!product) notFound()
+
+  let prices: Record<string, number | null> | null = null
+  if (token) {
+    try {
+      const { products } = await portal<PrivateCatalogPage>(`/portal/catalog?${query}`, { token })
+      const variants = products.find(item => item.id === product.id)?.variants ?? []
+      prices = Object.fromEntries(variants.map(variant => [variant.id, variant.unit_amount_kopecks]))
+    } catch (error) {
+      if (!(error instanceof PortalError && [401, 403].includes(error.status))) throw error
+    }
+  }
+
+  const details = <ProductDetails key={product.id} product={product} prices={prices} />
+
+  return <PrideSite catalog product>
+    <article className={`pride-wrap pride-product-detail ${prata.variable}`} aria-labelledby="product-name">
+      <nav className="pride-product-trail" aria-label="Хлебные крошки">
+        <Link href="/">Главная</Link>
+        <ProductLink href="/products">Все товары</ProductLink>
+        <span className="pride-product-trail-divider" aria-hidden="true" />
+        <ProductLink href="/products">Хозяйственные</ProductLink>
+      </nav>
+      {token && prices !== null
+        ? <OrderDraft storageKey={orderDraftKey(token)} summaryAfterProducts>{details}</OrderDraft>
+        : details}
+    </article>
+    <PrideContacts showMinimum={false} />
+  </PrideSite>
+}

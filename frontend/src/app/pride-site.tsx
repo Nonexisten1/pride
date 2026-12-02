@@ -2,6 +2,7 @@ import Image from "next/image"
 import Link from "next/link"
 import localFont from "next/font/local"
 import { ViewTransition, type ReactNode } from "react"
+import { portal, PortalError, portalUnavailable, session, type CustomerAccount } from "../lib/portal"
 import { PrideCatalogLink } from "./pride-catalog-navigation"
 import "./home.css"
 
@@ -10,22 +11,51 @@ const playfair = localFont({ src: "../../public/pride-home/playfair.ttf", weight
 const ptSans = localFont({ src: "../../public/pride-home/pt-sans.ttf", variable: "--home-pt-sans" })
 export const prideAssets = "/pride-home/"
 
-export function PrideSite({ children, catalog = false }: { children: ReactNode; catalog?: boolean }) {
+async function headerSession<T>(path: string, token: string | undefined) {
+  if (!token) return null
+  try {
+    return await portal<T>(path, { token })
+  } catch (error) {
+    if (portalUnavailable(error) || error instanceof PortalError && [401, 403].includes(error.status)) return null
+    throw error
+  }
+}
+
+export async function PrideSite({ children, catalog = false, product = false }: {
+  children: ReactNode
+  catalog?: boolean
+  product?: boolean
+}) {
+  const [staffToken, customerToken] = await Promise.all([session("user"), session("customer")])
+  const staff = await headerSession<{ role: "administrator" | "manager" }>("/admin/portal/me", staffToken)
+  const account = staff ? null : await headerSession<CustomerAccount>("/portal/me", customerToken)
+  const accountLabel = staff
+    ? `Личный кабинет (${staff.role === "administrator" ? "Администратор" : "Менеджер"})`
+    : "Личный кабинет"
   const transitionClass = catalog ? "pride-catalog-slide" : "pride-landing-slide"
   const transition = { "pride-catalog-open": transitionClass, "pride-catalog-close": transitionClass, default: "none" }
   const LogoLink = catalog ? PrideCatalogLink : Link
   const page = <div className={`pride-home ${catalog ? "pride-catalog" : "pride-landing"} ${inter.variable} ${playfair.variable} ${ptSans.variable}`}>
     <header className="pride-top">
       <nav className="pride-wrap pride-nav" aria-label="Главное меню">
-        <a className="pride-nav-contacts" href={catalog ? "/#contacts" : "#contacts"}>Контакты <Image src={prideAssets + "imgIcon.svg"} alt="" width={9} height={5} /></a>
-        <LogoLink className="pride-nav-logo" href="/" aria-label="Pride — главная">
+        <a className="pride-nav-contacts pride-nav-glass" href={catalog && !product ? "/#contacts" : "#contacts"}>Контакты <Image src={prideAssets + "imgIcon.svg"} alt="" width={9} height={5} /></a>
+        <LogoLink className="pride-nav-logo pride-nav-glass" href="/" aria-label="Pride — главная">
           <Image src={prideAssets + "imgVector2.svg"} alt="" width={62} height={53} />
         </LogoLink>
-        <Link className="pride-account" href="/login">Личный кабинет <Image src={prideAssets + "imgGroup8.svg"} alt="" width={28} height={28} /></Link>
+        <Link className="pride-account pride-nav-glass" href={staff ? "/staff" : account ? "/account" : "/login"} prefetch={false}>
+          <span className="pride-account-text">
+            <span>{accountLabel}</span>
+            {account && <strong title={account.company.company_name}>{account.company.company_name}</strong>}
+          </span>
+          <Image src={prideAssets + "imgGroup8.svg"} alt="" width={28} height={28} />
+        </Link>
       </nav>
     </header>
     {children}
-    {catalog ? <footer className="pride-footer">
+    {product ? <footer className="pride-footer pride-product-footer">
+      <Image src={prideAssets + "imgPrideLogo014.png"} alt="Pride" width={150} height={127} />
+      <p>Политика конфиденциальности и пользовательское соглашение</p>
+    </footer> : catalog ? <footer className="pride-footer">
       <div className="pride-wrap pride-footer-row"><p>Все права защищены</p><p>вКонтакте　 youtube　 rutube　 ЯДзен</p></div>
       <Image src={prideAssets + "imgPrideLogo014.png"} alt="Pride" width={150} height={127} />
       <p>Пользовательское соглашение</p>

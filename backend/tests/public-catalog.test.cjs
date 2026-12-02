@@ -70,3 +70,11 @@ test("public catalog skips incomplete products and lets the caller continue to t
     assert.deepEqual(await listPublicCatalog(req), { products: [], next_offset: 1 })
   }
 })
+
+test("the private catalog can look up one published product by handle for its card", async () => {
+  const { listCatalog } = require("../src/lib/portal-catalog.ts")
+  const { req, graphRequest } = request(readyProduct, { handle: "sponges", limit: "1" })
+  const result = await listCatalog(req)
+  assert.deepEqual(graphRequest().filters, { status: "published", handle: "sponges" })
+  assert.equal(result.products[0].variants[0].unit_amount_kopecks, 240000)
+})

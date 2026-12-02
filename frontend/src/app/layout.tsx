@@ -9,7 +9,7 @@ export default function Layout({ children }: { children: ReactNode }) {
     <header className="site-header"><nav aria-label="Основное меню">
       <a className="wordmark" href="/">Pride</a>
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-        <a href="/login">Кабинет покупателя</a>
+        <a href="/account">Кабинет покупателя</a>
         <a href="/staff">Менеджерам</a>
       </div>
     </nav></header>

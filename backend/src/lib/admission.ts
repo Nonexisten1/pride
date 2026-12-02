@@ -54,7 +54,7 @@ export async function scopedCompany(req: MedusaRequest, id: string) {
   }
   return company
 }
-export async function customerCompany(req: MedusaRequest) {
+export async function customerAccount(req: MedusaRequest) {
   const context = actor(req)
   if (context?.actor_type !== "customer" || !context.actor_id) throw forbidden()
   const service = admission(req.scope)
@@ -62,7 +62,11 @@ export async function customerCompany(req: MedusaRequest) {
   if (!member) throw forbidden()
   const [company] = await service.listCompanies({ id: member.company_id, status: "approved" }, { take: 1 })
   if (!company) throw forbidden()
-  return company
+  return { company, email: member.email }
+}
+
+export async function customerCompany(req: MedusaRequest) {
+  return (await customerAccount(req)).company
 }
 
 export function companyView(company: any) {

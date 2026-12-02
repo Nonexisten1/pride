@@ -62,6 +62,7 @@ test("public pages work and protected pages redirect to the correct sign-in", as
   const health = await fetch(new URL("/health", backend), { signal: AbortSignal.timeout(10000) })
   assert.equal(health.status, 200)
   const home = await expectPage("/", "Каталог товаров")
+  assert.match(home.text, /class="pride-account[^"]*" href="\/login"/)
   assert.ok(home.text.includes('href="/products"'))
   assert.ok(home.text.includes('aria-label="Карта проезда"'))
   assert.ok(home.text.includes("Построить маршрут"))
@@ -83,6 +84,12 @@ test("public pages work and protected pages redirect to the correct sign-in", as
     catalog.filter(product => product.images.length > 1).length)
   for (const product of catalog) {
     assert.ok(products.text.includes(`data-product-handle="${product.handle}"`), product.handle)
+    assert.ok(products.text.includes(`href="/products/${encodeURIComponent(product.handle)}"`), product.handle)
+  }
+  if (catalog[0]) {
+    const detail = await expectPage(`/products/${encodeURIComponent(catalog[0].handle)}`, "Регистрация")
+    assert.ok(detail.text.includes('href="/apply"'))
+    assert.ok(!detail.text.includes("pride-product-price"))
   }
   await expectPage("/apply", "Подключите компанию")
   await expectPage("/login", "Вход покупателя")
@@ -97,6 +104,8 @@ test("administrator can open staff management and statistics", {
   skip: !admin.email || !admin.password,
 }, async () => {
   const cookie = await cookieFor("user", admin.email, admin.password)
+  const landing = await expectPage("/", "Личный кабинет (Администратор)", cookie)
+  assert.match(landing.text, /class="pride-account[^"]*" href="\/staff"/)
   const home = await expectPage("/staff", "Заявки компаний", cookie)
   assert.ok(home.text.includes('href="/staff/team"') && home.text.includes('href="/staff/statistics"'))
   await expectPage("/staff/team", "Портальные роли", cookie)
@@ -109,6 +118,8 @@ test("manager can open orders while administrative pages remain closed", {
   skip: !manager.email || !manager.password,
 }, async () => {
   const cookie = await cookieFor("user", manager.email, manager.password)
+  const landing = await expectPage("/", "Личный кабинет (Менеджер)", cookie)
+  assert.match(landing.text, /class="pride-account[^"]*" href="\/staff"/)
   const home = await expectPage("/staff", "Заявки компаний", cookie)
   assert.ok(!home.text.includes('href="/staff/team"') && !home.text.includes('href="/staff/statistics"'))
   await expectPage("/staff/orders", "Заказы покупателей", cookie)
@@ -120,7 +131,11 @@ test("approved buyer can open catalog, company orders and chat", {
   skip: !buyer.email || !buyer.password,
 }, async () => {
   const cookie = await cookieFor("customer", buyer.email, buyer.password)
-  await expectPage("/account", "Кабинет компании", cookie)
+  const landing = await expectPage("/", "Личный кабинет", cookie)
+  assert.match(landing.text, /class="pride-account[^"]*" href="\/account"/)
+  const profile = await expectPage("/account", "Кабинет компании", cookie)
+  assert.ok(profile.text.includes(buyer.email) && profile.text.includes("Последние заявки"))
+  assert.ok(profile.text.includes('href="/orders"') && profile.text.includes('href="/chat"'))
   await expectPage("/catalog", "Каталог", cookie)
   await expectPage("/orders", "Заявки компании", cookie)
   await expectPage("/chat", "Переписка компании", cookie)
