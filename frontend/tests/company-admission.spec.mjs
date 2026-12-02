@@ -113,3 +113,52 @@ test("company admission keeps the second buyer active after revoking the first",
     await Promise.all([manager.close(), secondBuyer.close()])
   }
 })
+
+test("administrator copies a manager invitation and the recipient activates their account", async ({ browser }) => {
+  const adminEmail = process.env.SMOKE_ADMIN_EMAIL
+  const adminPassword = process.env.SMOKE_ADMIN_PASSWORD
+  if (!adminEmail || !adminPassword) throw new Error("Set SMOKE_ADMIN_EMAIL and SMOKE_ADMIN_PASSWORD")
+  const adminContext = await browser.newContext({ baseURL: browserBaseURL, permissions: ["clipboard-read", "clipboard-write"] })
+  const managerContext = await browser.newContext({ baseURL: browserBaseURL })
+  try {
+    const admin = await adminContext.newPage()
+    const manager = await managerContext.newPage()
+    const email = `browser-manager-${randomUUID()}@example.test`
+    const password = `Test-${randomUUID()}`
+    await signIn(admin, "/staff/login", adminEmail, adminPassword)
+    await expect(admin).toHaveURL(/\/staff$/)
+    await admin.goto("/staff/team")
+    await admin.getByLabel("Рабочий email").fill(email)
+    await admin.getByRole("button", { name: "Проверить email" }).click()
+    await admin.getByRole("button", { name: "Создать приглашение" }).click()
+    await expect(admin.getByText("Ожидает активации до", { exact: false })).toBeVisible()
+    await admin.getByRole("button", { name: "Скопировать текст письма" }).click()
+    await expect(admin.getByText("Текст скопирован.", { exact: false })).toBeVisible()
+    const letter = await admin.evaluate(() => navigator.clipboard.readText())
+    const link = letter.split(/\s+/).find(word => word.startsWith(`${browserBaseURL}/staff/activate#`))
+    expect(link).toBeTruthy()
+
+    await manager.goto(link)
+    await expect(manager.getByText(email, { exact: true })).toBeVisible()
+    await manager.getByLabel("Имя", { exact: true }).fill("Тест")
+    await manager.getByLabel("Фамилия", { exact: true }).fill("Менеджер")
+    await manager.getByLabel("Новый пароль").fill(password)
+    await manager.getByLabel("Повторите пароль").fill(password + "different")
+    await manager.getByRole("button", { name: "Активировать доступ" }).click()
+    await expect(manager.getByText("Пароли должны совпадать.")).toBeVisible()
+    await manager.getByLabel("Имя", { exact: true }).fill("Тест")
+    await manager.getByLabel("Фамилия", { exact: true }).fill("Менеджер")
+    await manager.getByLabel("Новый пароль").fill(password)
+    await manager.getByLabel("Повторите пароль").fill(password)
+    await manager.getByRole("button", { name: "Активировать доступ" }).click()
+    await expect(manager.getByText(`Доступ активирован для ${email}.`)).toBeVisible()
+    await signIn(manager, "/staff/login", email, password)
+    await expect(manager).toHaveURL(/\/staff$/)
+
+    await admin.reload()
+    await expect(admin.getByText(`Тест Менеджер (${email})`)).toBeVisible()
+  } finally {
+    await adminContext.close()
+    await managerContext.close()
+  }
+})

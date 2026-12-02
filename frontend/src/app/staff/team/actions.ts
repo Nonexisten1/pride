@@ -1,29 +1,36 @@
 "use server"
 
+import { revalidatePath } from "next/cache"
 import { notFound, redirect } from "next/navigation"
 import { portal, PortalError, session } from "../../../lib/portal"
 
-export async function grantManager(_state: { error?: string }, data: FormData): Promise<{ error?: string }> {
-  const token = await session("user")
-  if (!token) redirect("/staff/login")
-  const value = data.get("email")
-  const email = typeof value === "string" ? value.trim() : ""
-  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { error: "Укажите email сотрудника." }
-
-  try {
-    const query = new URLSearchParams({ email, limit: "1", fields: "id,email" })
-    const { users } = await portal<{ users: { id: string; email: string }[] }>(`/admin/users?${query}`, { token })
-    const user = users.find(candidate => candidate.email === email)
-    if (!user) return { error: "Учётная запись с таким email не найдена. Сначала добавьте пользователя в Medusa." }
-    await portal("/admin/portal/staff", { token, body: { user_id: user.id, role: "manager", create_only: true } })
-  } catch (error) {
-    if (error instanceof PortalError) {
-      if (error.status === 401) redirect("/staff/login")
-      if (error.status === 403) notFound()
-      if (error.status === 409) return { error: "У этой учётной записи уже есть другая роль." }
-    }
-    return { error: "Не удалось выдать роль. Попробуйте ещё раз." }
-  }
-  redirect("/staff/team")
+type InvitationState = {
+  error?: string
+  email?: string
+  status?: "new" | "unassigned" | "pending" | "expired" | "revoked" | "manager" | "administrator" | "email_in_use"
+  token?: string
+  expires_at?: string
+  invitation_id?: string
+  user_id?: string
 }
 
+export async function grantManager(_state: InvitationState, data: FormData): Promise<InvitationState> {
+  const token = await session("user")
+  if (!token) redirect("/staff/login")
+  try {
+    const operation = data.get("operation") || "lookup"
+    const result = await portal<InvitationState>("/admin/portal/staff/invitations", { token, body: {
+      operation,
+      email: data.get("email"),
+      invitation_id: data.get("invitation_id") ?? undefined,
+      expires_at: data.get("expires_at") ?? undefined,
+      user_id: data.get("user_id") ?? undefined,
+    } })
+    if (operation !== "lookup") revalidatePath("/staff/team")
+    return result
+  } catch (error) {
+    if (error instanceof PortalError && error.status === 401) redirect("/staff/login")
+    if (error instanceof PortalError && error.status === 403) notFound()
+    return { error: "Не удалось выполнить действие. Проверьте email и повторите попытку." }
+  }
+}

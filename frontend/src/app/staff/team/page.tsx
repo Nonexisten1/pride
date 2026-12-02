@@ -11,7 +11,7 @@ export default async function Team() {
     try {
       const staff = await staffDirectory(token)
       if (!staff) return { staff, emails: new Map<string, string>() }
-      return { staff, emails: await staffEmails(token, staff) }
+      return { staff, emails: await staffEmails(token, staff, true) }
     } catch (error) {
       if (error instanceof PortalError && error.status === 401) redirect("/staff/login")
       throw error

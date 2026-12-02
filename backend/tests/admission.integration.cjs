@@ -49,10 +49,17 @@ test("company admission binds email and manager, isolates staff and consumes an 
   assert.ok(employee, "Regenerate the admission fixtures")
   const employeeToken = await login(employee.email, employee.password)
   assert.equal((await call("/admin/portal/companies", { token: employeeToken })).status, 403)
-  const grant = await grantManager(employee.user_id)
+  const invitationPath = staffPath + "/invitations"
+  const manage = (operation, email, extra = {}, token = admin) => call(invitationPath, {
+    method: "POST", token, body: { operation, email, ...extra },
+  })
+  const unassigned = await manage("lookup", employee.email)
+  assert.equal(unassigned.data.status, "unassigned")
+  assert.equal((await manage("grant", employee.email, { user_id: "different_user" })).status, 400)
+  const grant = await manage("grant", employee.email, { user_id: unassigned.data.user_id })
   assert.equal(grant.status, 200)
-  assert.equal(grant.data.staff.role, "manager")
-  assert.equal((await grantManager(employee.user_id)).data.staff.id, grant.data.staff.id)
+  assert.equal(grant.data.status, "manager")
+  assert.equal((await grantManager(employee.user_id)).data.staff.role, "manager")
   assert.equal((await call("/admin/portal/companies", { token: employeeToken })).status, 200)
   const firstPage = await call(staffPath + "?limit=1", { token: admin })
   const nextPage = await call(staffPath + "?limit=1&offset=1", { token: admin })
@@ -569,4 +576,54 @@ test("company admission binds email and manager, isolates staff and consumes an 
   assert.equal((await call("/portal/orders", { token: teammate })).status, 403)
   assert.equal((await call("/portal/chat", { token: teammate })).status, 403)
   assert.equal((await call("/portal/me", { token: customer })).status, 200)
+})
+
+test("staff invitations preserve a live link until replacement, revoke it, and activate exactly once", async () => {
+  const fixtures = JSON.parse(readFileSync(resolve(process.env.ADMISSION_FIXTURE_PATH ?? "../.tools/admission-fixtures.json"), "utf8"))
+  const admin = await login(process.env.SMOKE_ADMIN_EMAIL, process.env.SMOKE_ADMIN_PASSWORD)
+  const manager = await login(fixtures.managers[0].email, fixtures.managers[0].password)
+  const email = `invite-staff-${randomUUID()}@example.test`
+  const password = `Test-${randomUUID()}`
+  const manage = (operation, extra = {}, token = admin) => call("/admin/portal/staff/invitations", {
+    method: "POST", token, body: { email, operation, ...extra },
+  })
+  const accept = (token, confirmation = password) => call("/portal/staff-invitations/accept", {
+    method: "POST", body: { token, first_name: "Test", last_name: "Manager", password, confirmation },
+  })
+  const preview = token => call("/portal/staff-invitations", { method: "POST", body: { token } })
+  const version = ({ invitation_id, expires_at }) => ({ invitation_id, expires_at })
+
+  assert.equal((await manage("issue", {}, manager)).status, 403)
+  const issued = await manage("issue")
+  assert.equal(issued.status, 200)
+  assert.equal(issued.data.status, "pending")
+  assert.match(issued.data.token, /^[a-f0-9]{64}$/)
+  assert.deepEqual((await preview(issued.data.token)).data, { email })
+  const expectedExpiry = Date.now() + 72 * 3600000
+  assert.ok(Math.abs(Date.parse(issued.data.expires_at) - expectedExpiry) < 10000)
+  const duplicate = await manage("issue")
+  assert.deepEqual(duplicate.data, { email, status: "pending", ...version(issued.data) })
+  assert.equal((await accept(issued.data.token, password + "different")).status, 400)
+
+  await new Promise(resolve => setTimeout(resolve, 5))
+  const replaced = await manage("replace", version(issued.data))
+  assert.equal(replaced.status, 200)
+  assert.ok(Date.parse(replaced.data.expires_at) > Date.parse(issued.data.expires_at))
+  assert.equal((await manage("revoke", version(issued.data))).status, 400)
+  assert.equal((await accept(issued.data.token)).status, 400)
+  assert.equal((await manage("revoke", version(replaced.data))).data.status, "revoked")
+  assert.equal((await manage("replace", version(replaced.data))).status, 400)
+  assert.equal((await preview(replaced.data.token)).status, 400)
+  assert.equal((await accept(replaced.data.token)).status, 400)
+
+  const current = await manage("issue")
+  const attempts = await Promise.all([accept(current.data.token), accept(current.data.token)])
+  assert.deepEqual(attempts.map(result => result.status).sort(), [200, 400])
+  const employee = await login(email, password)
+  const profile = await call("/admin/users/me", { token: employee })
+  assert.equal(profile.data.user.first_name, "Test")
+  assert.equal(profile.data.user.last_name, "Manager")
+  assert.equal((await call("/admin/portal/companies", { token: employee })).status, 200)
+  assert.equal((await manage("issue")).data.status, "manager")
+  await login(email, password)
 })
