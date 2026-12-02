@@ -45,8 +45,6 @@ export default async function ProductPage({ params }: { params: Promise<{ handle
       <nav className="pride-product-trail" aria-label="Хлебные крошки">
         <Link href="/">Главная</Link>
         <ProductLink href="/products">Все товары</ProductLink>
-        <span className="pride-product-trail-divider" aria-hidden="true" />
-        <ProductLink href="/products">Хозяйственные</ProductLink>
       </nav>
       {token && prices !== null
         ? <OrderDraft storageKey={orderDraftKey(token)} summaryAfterProducts>{details}</OrderDraft>

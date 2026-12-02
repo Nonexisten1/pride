@@ -62,6 +62,14 @@ export async function listCatalog(req: MedusaRequest) {
 }
 
 type PublicCatalogSource = Pick<CatalogProduct, "id" | "title" | "handle" | "description"> & {
+  categories?: {
+    id: string
+    name: string
+    rank: number
+    is_active: boolean
+    is_internal: boolean
+    parent_category_id: string | null
+  }[]
   images: { id: string; url: string; rank: number; metadata?: Record<string, unknown> | null }[]
   variants: (CatalogProduct["variants"][number] & { metadata?: Record<string, unknown> | null })[]
 }
@@ -97,7 +105,10 @@ function publicProduct(product: PublicCatalogSource) {
     .map(publicImage).filter(image => image !== null)
   const variants = product.variants.map(publicVariant)
   if (!title.trim() || !images.length || !variants.length || variants.some(variant => variant === null)) return null
-  return { id, title, handle, description, images, variants }
+  const categories = (product.categories ?? [])
+    .filter(category => category.is_active && !category.is_internal && category.parent_category_id === null)
+    .map(({ id, name, rank }) => ({ id, name, rank }))
+  return { id, title, handle, description, images, variants, categories }
 }
 
 export async function listPublicCatalog(req: MedusaRequest) {
@@ -106,6 +117,8 @@ export async function listPublicCatalog(req: MedusaRequest) {
   const { data, metadata } = await query.graph({
     entity: "product",
     fields: ["id", "title", "handle", "description", "images.id", "images.url", "images.rank", "images.metadata",
+      "categories.id", "categories.name", "categories.rank", "categories.is_active", "categories.is_internal",
+      "categories.parent_category_id",
       "variants.id", "variants.title", "variants.sku", "variants.metadata",
       ...variantPriceFields.map(field => `variants.${field}` as const)],
     filters: { status: "published", ...(handle ? { handle } : {}) },
