@@ -1,22 +1,30 @@
 body:has(.pride-home) > .site-header { display: none; }
 body > main:has(> .pride-home) { width: 100%; padding: 0; }
 
-html:active-view-transition-type(pride-catalog-open, pride-catalog-close) {
+html:is([data-pride-catalog-motion], :active-view-transition-type(pride-catalog-open, pride-catalog-close)) {
   &::view-transition-old(root) { display: none; }
   &::view-transition-new(root) { animation: none; }
 }
 
-::view-transition-group(.pride-catalog-slide) { z-index: 1; }
+::view-transition-group(.pride-catalog-slide),
+::view-transition-group(pride-catalog-page) { z-index: 1; }
 
 ::view-transition-old(.pride-landing-slide),
-::view-transition-new(.pride-landing-slide) { animation: none; }
+::view-transition-new(.pride-landing-slide),
+::view-transition-old(pride-landing-page),
+::view-transition-new(pride-landing-page) { animation: none; }
 
 @media (prefers-reduced-motion: no-preference) {
-  html:active-view-transition-type(pride-catalog-open)::view-transition-new(.pride-catalog-slide) {
+  html[data-pride-catalog-motion] .pride-catalog { view-transition-name: pride-catalog-page; }
+  html[data-pride-catalog-motion] .pride-landing { view-transition-name: pride-landing-page; }
+
+  html:is([data-pride-catalog-motion="open"], :active-view-transition-type(pride-catalog-open))::view-transition-new(.pride-catalog-slide),
+  html[data-pride-catalog-motion="open"]::view-transition-new(pride-catalog-page) {
     animation: pride-catalog-slide 300ms ease-out both;
   }
 
-  html:active-view-transition-type(pride-catalog-close)::view-transition-old(.pride-catalog-slide) {
+  html:is([data-pride-catalog-motion="close"], :active-view-transition-type(pride-catalog-close))::view-transition-old(.pride-catalog-slide),
+  html[data-pride-catalog-motion="close"]::view-transition-old(pride-catalog-page) {
     /* Keep rows above the old viewport hidden as the snapshot moves down. */
     clip-path: inset(var(--pride-catalog-scroll, 0px) 0 0);
     animation: pride-catalog-slide 300ms ease-in both reverse;
@@ -29,18 +37,15 @@ html:active-view-transition-type(pride-catalog-open, pride-catalog-close) {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .pride-product-detail-grid { view-transition-name: pride-product-panel; }
+  html:not([data-pride-catalog-motion], :active-view-transition-type(pride-catalog-open, pride-catalog-close)) {
+    & .pride-product-detail-grid { view-transition-name: pride-product-panel; }
+    &:has(.pride-catalog)::view-transition-group(root) { animation: none; }
+    &:has(.pride-catalog)::view-transition-old(root) { animation: pride-product-fade-out 300ms linear both; }
 
-  html:active-view-transition-type(pride-product-open, pride-product-close) {
-    &::view-transition-group(root) { animation: none; }
+    /* The named snapshot identifies the direction even if navigation loses its React type. */
     &::view-transition-group(pride-product-panel) { z-index: 1; }
-    &::view-transition-old(root) { animation: pride-product-fade-out 300ms linear both; }
-  }
-  html:active-view-transition-type(pride-product-open)::view-transition-new(pride-product-panel) {
-    animation: pride-catalog-slide 300ms ease-out both;
-  }
-  html:active-view-transition-type(pride-product-close)::view-transition-old(pride-product-panel) {
-    animation: pride-catalog-slide 300ms ease-in reverse both;
+    &::view-transition-new(pride-product-panel) { animation: pride-catalog-slide 300ms ease-out both; }
+    &::view-transition-old(pride-product-panel) { animation: pride-catalog-slide 300ms ease-in reverse both; }
   }
 }
 
