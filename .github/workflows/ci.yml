@@ -25,7 +25,7 @@ jobs:
     timeout-minutes: 10
     outputs:
       cache-key: ${{ steps.cache-key.outputs.value }}
-      external-scans: ${{ github.ref == 'refs/heads/main' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && vars.ENABLE_PR_SCANS == 'true') }}
+      external-scans: ${{ github.ref == 'refs/heads/main' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -42,6 +42,13 @@ jobs:
           else
             echo 'No comparison base available. Run checks for both applications.' >> "$GITHUB_STEP_SUMMARY"
           fi
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Test the workflow contract
+        run: |
+          python -m pip install PyYAML==6.0.3
+          python -B .github/ci/test_pipeline.py
       - uses: actions/setup-node@v6
         with:
           node-version: ${{ env.NODE_VERSION }}
@@ -122,7 +129,6 @@ jobs:
           category: /language:javascript-typescript
           output: ${{ runner.temp }}/codeql-results
       - name: Reject High and Critical findings
-        if: github.ref == 'refs/heads/main' || github.event_name == 'merge_group'
         run: python3 .github/ci/codeql_gate.py "${{ runner.temp }}/codeql-results"
 
   unit:
@@ -167,11 +173,11 @@ jobs:
             tests/portal-url.test.mjs tests/portal-attachment.test.mjs tests/home-map.test.mjs \
             tests/pride-catalog-navigation.test.mjs tests/staff-invitations.test.mjs
       - name: Make LCOV source paths relative to the repository
+        working-directory: .
         env:
           COMPONENT: ${{ matrix.component }}
         run: |
-          sed "s|^SF:src/|SF:$COMPONENT/src/|" "$RUNNER_TEMP/lcov/lcov.info" > "$RUNNER_TEMP/$COMPONENT.lcov"
-          grep -q "^SF:$COMPONENT/src/" "$RUNNER_TEMP/$COMPONENT.lcov"
+          python3 .github/ci/normalize_lcov.py "$COMPONENT" "$RUNNER_TEMP/lcov/lcov.info" "$RUNNER_TEMP/$COMPONENT.lcov"
       - uses: actions/upload-artifact@v6
         with:
           name: lcov-${{ matrix.component }}
@@ -300,6 +306,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@v6
         with:
@@ -317,6 +324,10 @@ jobs:
         env:
           ADMISSION_FIXTURE_PATH: ${{ runner.temp }}/admission-fixtures.json
         run: bash .github/ci/test-data.sh
+      - name: Restore and upgrade a database from the previous revision
+        env:
+          CI_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+        run: bash .github/ci/migration-upgrade.sh
       - name: Run backend integration tests
         working-directory: backend
         env:
@@ -478,7 +489,15 @@ jobs:
           FRONTEND_SMOKE_FIXTURE_PATH: ${{ runner.temp }}/admission-fixtures.json
         run: |
           bun run test:smoke
-          bun run test:browser
+          bun run test:browser --trace retain-on-failure
+      - uses: actions/upload-artifact@v6
+        if: failure()
+        with:
+          name: playwright-traces
+          path: frontend/.next/browser-tests/**/trace.zip
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Show logs
         if: failure()
         run: |
@@ -502,9 +521,14 @@ jobs:
     steps:
       - env:
           RESULT: ${{ needs.e2e.result }}
+          UNVERIFIED_REF: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main') }}
         run: |
           echo "Required CI stages: $RESULT"
           [[ "$RESULT" == success ]]
+          if [[ "$UNVERIFIED_REF" == true ]]; then
+            echo '::error::The SonarQube gate requires a PR from a branch in this repository or a main run.'
+            exit 1
+          fi
 
   frontend:
     needs: e2e
@@ -622,10 +646,7 @@ jobs:
             [[ $(curl -fsS --retry 20 --retry-all-errors --retry-delay 3 --max-time 10 \
               --retry-max-time 90 -o /dev/null -w '%{http_code}' -- "$url") == 200 ]]
           done
-          if [[ -n "$STAGING_GRAFANA_URL" ]]; then
-            curl -fsS --retry 3 --retry-all-errors --retry-delay 2 --retry-max-time 20 --max-time 10 \
-              -o /dev/null "${STAGING_BACKEND_HEALTH_URL%/health}/portal/public-catalog?limit=1"
-          fi
+          node .github/ci/staging-smoke.mjs
           ssh -i "$HOME/.ssh/staging" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=10 \
             "$STAGING_USER@$STAGING_HOST" bash -s -- smoke "$STAGING_PATH" "$BACKEND_IMAGE" "$FRONTEND_IMAGE" "${STAGING_GRAFANA_URL:--}" < deploy/staging.sh
           if [[ -n "$STAGING_GRAFANA_URL" ]]; then

@@ -4,14 +4,16 @@ Workflow [CI/CD](../.github/workflows/ci.yml) запускается для PR �
 
 | Этап | Что проверяется |
 | --- | --- |
-| 1. Diff и кеш | `git diff --check`, статистика изменений и кеш пакетов по версии Bun и lockfile. |
-| 2. Качество | ESLint, TypeScript, CodeQL и unit-тесты обоих приложений. SonarQube получает два отчёта LCOV и проверяет Quality Gate на `main`. |
-| 3. Интеграция и SCA | `bun audit` обоих приложений, HTTP-интеграция с отдельной базой. |
+| 1. Diff и кеш | `git diff --check`, проверки контракта workflow, статистика изменений и кеш пакетов по версии Bun и lockfile. |
+| 2. Качество | ESLint, TypeScript, CodeQL и unit-тесты обоих приложений. SonarQube получает два отчёта LCOV и проверяет Quality Gate на `main` и во внутренних PR. |
+| 3. Интеграция и SCA | `bun audit` обоих приложений, HTTP-интеграция на чистой базе и обновление восстановленной базы с данными базового коммита. |
 | 4. Образы | Сборка Linux amd64, проверка Trivy и Clair, отчёты в артефактах запуска. |
-| 5. E2E и выпуск | Playwright на собранных образах и публикация в GHCR с сохранением digest. Выкладка выполняется при включённом staging. |
-| 6. Smoke | После выкладки проверяются два HTTPS-адреса и digest запущенных образов. |
+| 5. E2E и выпуск | Playwright на собранных образах, трассы при падении и публикация в GHCR с сохранением digest. При выкладке на staging резервная копия проверяется восстановлением во временную БД до миграции. |
+| 6. Smoke | После выкладки проверяются HTTPS, контракт публичного каталога, перенаправление гостя на вход и digest запущенных образов. |
 
-CodeQL, SCA, Trivy и Clair блокируют выпуск при High или Critical. Ошибка сканирования или отсутствие отчёта тоже блокируют выпуск. CodeQL и SonarQube проверяются на `main` перед сборкой. Для PR правило GitHub Code Scanning блокирует слияние в `main` при новых High или Critical. В очереди слияния workflow проверяет порог CodeQL на всём объединённом коммите.
+CodeQL, SCA, Trivy и Clair блокируют выпуск при High или Critical. Ошибка сканирования или отсутствие отчёта тоже блокируют выпуск. CodeQL проверяет порог во всех запусках, включая PR и очередь слияния. SonarQube проверяет `main` и PR из веток этого репозитория. Код из форка может пройти тесты, но обязательная проверка `backend` требует доверенный PR с SonarQube. Сопровождающий переносит проверенный коммит в ветку основного репозитория и открывает PR из неё.
+
+Перед загрузкой LCOV проверяются пути и номера строк. Node иногда добавляет к транспилированному TypeScript ветви `BRDA:undefined`. Эти ветви без строки источника исключаются, их количество выводится в лог, а счётчики пересчитываются по оставшимся ветвям.
 
 ## Подключение сканеров
 
@@ -30,7 +32,7 @@ CodeQL использует встроенный токен GitHub Actions с п
 
 Clair запускается на runner с отдельным PostgreSQL и временным реестром. Он проверяет пакеты Debian. Обновление OSV в Clair 4.9.0 падает на текущих данных, поэтому проверка npm-пакетов проходит через Trivy и Bun audit. [Ошибка Claircore](https://github.com/quay/claircore/issues/2017)
 
-Для проверок SonarQube во внутренних PR создайте отдельное окружение `ci-scanners-pr` с подтверждением от ревьюера и доступом для `refs/pull/*/merge`. Задайте настройки SonarQube и отдельный токен. Убедитесь, что редакция SonarQube поддерживает анализ PR, затем включите переменную репозитория `ENABLE_PR_SCANS=true`. [SonarQube и GitHub Actions](https://docs.sonarsource.com/sonarqube-server/2025.4/devops-platform-integration/github-integration/adding-analysis-to-github-actions-workflow)
+До первого запуска внутреннего PR создайте окружение `ci-scanners-pr` с подтверждением от ревьюера и доступом для `refs/pull/*/merge`. Добавьте те же переменные SonarQube и отдельный секрет `SONAR_TOKEN` с правом анализа проекта. Убедитесь, что редакция SonarQube поддерживает анализ PR. Workflow требует эту конфигурацию при каждом доверенном PR. [SonarQube и GitHub Actions](https://docs.sonarsource.com/sonarqube-server/2025.4/devops-platform-integration/github-integration/adding-analysis-to-github-actions-workflow)
 
 ## Подготовка staging
 
@@ -39,7 +41,7 @@ Clair запускается на runner с отдельным PostgreSQL и в�
 1. На Linux amd64 VPS подготовьте Docker Engine и Compose v2 с поддержкой `up --wait`. Скопируйте [deploy/compose.yaml](../deploy/compose.yaml) в каталог выкладки и создайте рядом `staging.env` на основе [примера](../deploy/staging.env.example). Установите права `0600` на файл. Пользователю выкладки нужны доступ к Docker и право записи в каталог. Для закрытых пакетов настройте вход в GHCR на сервере с правом чтения.
 2. Настройте TLS-прокси на loopback-порты `3000` и `9000`. Проверьте, что корневая страница фронтенда и `/health` backend открываются по HTTPS. Укажите фактические origin в `STORE_CORS`, `ADMIN_CORS` и `AUTH_CORS`. В примере `sslmode=disable` применяется к PostgreSQL в закрытой сети Compose. Для внешней базы используйте её настройки TLS.
 3. GitHub Environment `staging` допускает только ветку `main`. Начальные значения `STAGING_USER` и `STAGING_PATH` — `pride-deploy` и `/opt/pride-staging`. Добавьте `STAGING_HOST`, `STAGING_FRONTEND_URL`, `STAGING_BACKEND_HEALTH_URL` и секреты `STAGING_SSH_KEY`, `STAGING_KNOWN_HOSTS`. Сверьте ключ хоста через доверенный канал. SSH использует порт 22.
-4. Когда VPS и окружение готовы, задайте `STAGING_ENABLED=true` в **Settings → Secrets and variables → Actions → Variables → Repository variables**. Запустите workflow для актуального `main`. Перед миграцией он сохраняет дамп PostgreSQL в `backups/` на VPS. Проверьте свободное место, правила хранения дампов и восстановление на отдельной базе до первого выпуска. При изменении схемы выясните её совместимость с предыдущими образами перед откатом. Для ручного отката используйте предыдущие digest и сначала проверьте совместимость с текущей схемой.
+4. Когда VPS и окружение готовы, задайте `STAGING_ENABLED=true` в **Settings → Secrets and variables → Actions → Variables → Repository variables**. Запустите workflow для актуального `main`. Перед миграцией он сохраняет дамп PostgreSQL в `backups/` на VPS, восстанавливает его во временную БД и сравнивает список таблиц портала. Предусмотрите место для дампа и временной копии. Для ручного отката используйте предыдущие digest и сначала проверьте совместимость с текущей схемой.
 
 ## Grafana на staging
 

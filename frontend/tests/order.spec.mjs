@@ -3,7 +3,7 @@ import { browserBaseURL, readBrowserFixtures, signIn } from "./browser-helpers.m
 
 test.use({ baseURL: browserBaseURL })
 
-test("buyers see a minimum-value order move from submission to shipment", async ({ page: buyer, browser, baseURL }) => {
+test("buyers approve an addition and see a minimum-value order move from submission to shipment", async ({ page: buyer, browser, baseURL }) => {
   test.setTimeout(90_000)
   const { approvedBuyer, secondBuyer, managers, orderLines } = readBrowserFixtures()
   const managerAccount = managers?.[0]
@@ -48,6 +48,25 @@ test("buyers see a minimum-value order move from submission to shipment", async 
       await colleague.getByRole("link", { name: "Мои заявки" }).click()
       await colleague.getByRole("link", { name: `Заявка ${orderId}`, exact: true }).click()
       await expect(colleague.getByRole("heading", { name: "Заявка отправлена" })).toBeVisible()
+    })
+
+    await test.step("The buyer accepts the manager's proposal and sees the revised order total", async () => {
+      await manager.getByRole("button", { name: "Открыть каталог товаров" }).click()
+      await manager.getByRole("button", { name: `Добавить ${pennyLine}`, exact: true }).click()
+      await manager.getByRole("button", { name: "Отправить предложение" }).click()
+      await expect(manager.getByText("Дополнительные позиции ожидают согласования.")).toBeVisible()
+      await expect(manager.getByRole("button", { name: "Подтвердить заявку" })).toHaveCount(0)
+
+      await buyer.reload()
+      await expect(buyer.getByText(/Стоимость дополнений 0,01\s₽/)).toBeVisible()
+      await expect(buyer.getByText(/Итого 150\s000,00\s₽/)).toBeVisible()
+      await buyer.getByRole("button", { name: "Принять предложение" }).click()
+      await expect(buyer.getByText("Дополнительные позиции приняты и включены в итог.")).toBeVisible()
+      await expect(buyer.getByText(/Итого 150\s000,01\s₽/)).toBeVisible()
+      await expect(buyer.getByRole("listitem").filter({ hasText: pennyLine }).filter({ hasText: /3 шт\. × 0,01\s₽/ })).toHaveCount(1)
+
+      await manager.reload()
+      await expect(manager.getByText(/Итого 150\s000,01\s₽/)).toBeVisible()
     })
 
     await test.step("The manager confirms, records documents and payment, and marks shipment", async () => {
