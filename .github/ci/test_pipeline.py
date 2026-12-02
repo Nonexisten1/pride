@@ -8,6 +8,7 @@ import unittest
 import yaml
 
 from codeql_gate import blocking_rules
+from normalize_lcov import normalize
 
 
 class PipelineTest(unittest.TestCase):
@@ -51,8 +52,12 @@ class PipelineTest(unittest.TestCase):
         condition = self.jobs["prepare"]["outputs"]["external-scans"]
         self.assertIn("refs/heads/main", condition)
         self.assertIn("github.event.pull_request.head.repo.full_name == github.repository", condition)
+        self.assertNotIn("ENABLE_PR_SCANS", condition)
         self.assertIn("external-scans == 'true'", self.jobs["sonar"]["if"])
         self.assertIn("EXTERNAL_SCANS", str(self.jobs["quality"]["steps"]))
+        self.assertIn("head.repo.full_name != github.repository", str(self.jobs["backend"]["steps"]))
+        self.assertIn("github.event_name == 'workflow_dispatch'", str(self.jobs["backend"]["steps"]))
+        self.assertIn("exit 1", self.jobs["backend"]["steps"][0]["run"])
 
     def test_codeql_is_required_without_scanner_credentials(self):
         sast = self.jobs["sast"]
@@ -65,14 +70,15 @@ class PipelineTest(unittest.TestCase):
         analyze = next(step for step in steps if step.get("uses", "").startswith("github/codeql-action/analyze@"))
         gate = next(step for step in steps if step.get("name") == "Reject High and Critical findings")
         self.assertEqual(init["with"]["languages"], "javascript-typescript")
-        self.assertIn("refs/heads/main", gate["if"])
-        self.assertIn("github.event_name == 'merge_group'", gate["if"])
+        self.assertNotIn("if", gate)
         self.assertIn(analyze["with"]["output"], gate["run"])
         self.assertIn('"$SAST" == success', self.jobs["quality"]["steps"][0]["run"])
 
     def test_sonar_imports_both_unit_coverage_reports(self):
         unit = self.jobs["unit"]
         upload = next(step for step in unit["steps"] if step.get("uses", "").startswith("actions/upload-artifact@"))
+        normalize_step = next(step for step in unit["steps"] if "normalize_lcov.py" in step.get("run", ""))
+        self.assertEqual(normalize_step["working-directory"], ".")
         self.assertEqual(unit["strategy"]["matrix"]["component"], ["backend", "frontend"])
         self.assertEqual(upload["with"]["name"], "lcov-${{ matrix.component }}")
         self.assertEqual(upload["with"]["if-no-files-found"], "error")
@@ -85,6 +91,42 @@ class PipelineTest(unittest.TestCase):
         self.assertLess(steps.index(download), steps.index(scan))
         self.assertIn("-Dsonar.javascript.lcov.reportPaths=.coverage/backend.lcov,.coverage/frontend.lcov", scan["with"]["args"])
         self.assertIn('"$UNIT" == success', self.jobs["quality"]["steps"][0]["run"])
+
+    def test_pipeline_runs_its_contract_tests_and_preserves_browser_traces(self):
+        steps = self.jobs["prepare"]["steps"]
+        self.assertTrue(any("test_pipeline.py" in step.get("run", "") for step in steps))
+        e2e = self.jobs["e2e"]["steps"]
+        browser = next(step for step in e2e if step.get("name") == "Run frontend HTTP and browser tests")
+        artifact = next(step for step in e2e if step.get("with", {}).get("name") == "playwright-traces")
+        self.assertIn("--trace retain-on-failure", browser["run"])
+        self.assertEqual(artifact["if"], "failure()")
+        self.assertIn("trace.zip", artifact["with"]["path"])
+        self.assertTrue(artifact["with"]["include-hidden-files"])
+
+    def test_candidate_upgrades_the_database_from_the_event_base(self):
+        steps = self.jobs["integration"]["steps"]
+        checkout = next(step for step in steps if step.get("uses", "").startswith("actions/checkout@"))
+        upgrade = next(step for step in steps if "migration-upgrade.sh" in step.get("run", ""))
+        self.assertEqual(checkout["with"]["fetch-depth"], 0)
+        self.assertIn("github.event.pull_request.base.sha", upgrade["env"]["CI_BASE_SHA"])
+        self.assertIn("github.event.before", upgrade["env"]["CI_BASE_SHA"])
+
+    def test_lcov_keeps_mapped_branches_and_fails_on_invalid_locations(self):
+        with TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            source = root / "backend/src/example.ts"
+            source.parent.mkdir(parents=True)
+            source.write_text("export const ready = true\n", encoding="utf-8")
+            lcov = ("SF:src/example.ts\nDA:1,1\nBRDA:1,0,0,1\nBRDA:1,0,1,-\n"
+                    "BRDA:undefined,0,2,1\nBRF:3\nBRH:2\nend_of_record\n")
+            clean, dropped = normalize("backend", lcov, root)
+            self.assertEqual(dropped, 1)
+            self.assertEqual(clean, "SF:backend/src/example.ts\nDA:1,1\nBRDA:1,0,0,1\n"
+                             "BRDA:1,0,1,-\nBRF:2\nBRH:1\nend_of_record\n")
+            with self.assertRaisesRegex(ValueError, "Invalid LCOV location"):
+                normalize("backend", lcov.replace("DA:1,1", "DA:2,1"), root)
+            with self.assertRaisesRegex(ValueError, "Unexpected LCOV source"):
+                normalize("backend", lcov.replace("src/example.ts", "src/../../other.ts"), root)
 
     def test_pr_stages_check_direct_dependencies_after_optional_scans(self):
         for name in ("test", "integration", "build", "scan", "e2e"):
@@ -124,6 +166,14 @@ class PipelineTest(unittest.TestCase):
         self.assertIn(".monitoring-$GITHUB_SHA.tar.gz", steps["Deploy"])
         self.assertIn("/api/health", steps["Smoke"])
         self.assertIn("%/health}/metrics", steps["Smoke"])
+        self.assertIn("staging-smoke.mjs", steps["Smoke"])
+
+    def test_staging_verifies_backup_before_migrating(self):
+        root = Path(__file__).resolve().parents[2]
+        staging = (root / "deploy/staging.sh").read_text(encoding="utf-8")
+        self.assertIn("pg_restore --exit-on-error", staging)
+        self.assertIn('dropdb "$restore_db"', staging)
+        self.assertLess(staging.index('verify_backup "$backup"'), staging.index("db:migrate"))
 
     def test_codeql_release_gate_uses_sarif_security_scores(self):
         rules = [

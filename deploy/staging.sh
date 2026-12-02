@@ -18,6 +18,23 @@ for image in "$BACKEND_IMAGE" "$FRONTEND_IMAGE"; do
   [[ "$image" =~ ^ghcr\.io/[a-z0-9._/-]+@sha256:[a-f0-9]{64}$ ]]
 done
 
+verify_backup() (
+  restore_db="pride_restore_$(date +%s)_$$"
+  pg_command() {
+    "${compose[@]}" exec -T postgres sh -c 'command=$1; shift; exec "$command" -U "$POSTGRES_USER" "$@"' sh "$@"
+  }
+
+  pg_command createdb --template=template0 "$restore_db"
+  trap 'pg_command dropdb "$restore_db" || exit 1' EXIT
+  pg_command pg_restore --exit-on-error --no-owner --no-privileges -d "$restore_db" < "$1"
+  inventory="select tablename from pg_tables where schemaname = 'public' and left(tablename, 7) = 'portal_' order by tablename"
+  source_db=$("${compose[@]}" exec -T postgres sh -c 'printf "%s" "$POSTGRES_DB"')
+  expected=$(pg_command psql -X -v ON_ERROR_STOP=1 -At -d "$source_db" -c "$inventory")
+  restored=$(pg_command psql -X -v ON_ERROR_STOP=1 -At -d "$restore_db" -c "$inventory")
+  [[ "$restored" == "$expected" ]] || { echo "Restored portal tables differ from staging" >&2; exit 1; }
+  echo "Verified PostgreSQL backup restore before migration."
+)
+
 case "$mode" in
   deploy)
     if [[ "$grafana_url" != - ]]; then
@@ -48,6 +65,7 @@ case "$mode" in
     backup="backups/pre-migration-$(date -u +%Y%m%dT%H%M%S)-$$.dump"
     "${compose[@]}" exec -T postgres sh -c 'pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' > "$backup.partial"
     mv -- "$backup.partial" "$backup"
+    verify_backup "$backup"
     "${compose[@]}" run --rm backend /app/node_modules/@medusajs/cli/cli.js db:migrate
     "${compose[@]}" up -d --wait --wait-timeout 120 backend frontend
     if [[ "$grafana_url" != - ]]; then
