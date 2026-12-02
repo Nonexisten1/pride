@@ -1,0 +1,254 @@
+import assert from "node:assert/strict"
+import { afterAll, afterEach, beforeEach, mock, test } from "bun:test"
+import { Window } from "happy-dom"
+import { act, createElement } from "react"
+import { createRoot } from "react-dom/client"
+import { renderToStaticMarkup } from "react-dom/server"
+
+const cookies = new Map()
+const responses = new Map()
+const requests = []
+const window = new Window()
+const document = window.document
+const globals = { window, document, sessionStorage: window.sessionStorage, IS_REACT_ACT_ENVIRONMENT: true }
+const originals = Object.keys(globals).map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)])
+let root
+
+mock.module("server-only", () => ({}))
+mock.module("next/headers", () => ({
+  cookies: async () => ({ get: name => cookies.has(name) ? { value: cookies.get(name) } : undefined }),
+}))
+mock.module("next/navigation", () => ({
+  redirect: path => { throw new Error(`redirect ${path}`) },
+  notFound: () => { throw new Error("not found") },
+}))
+mock.module("next/font/local", () => ({ default: ({ variable }) => ({ variable }) }))
+mock.module("next/link", () => ({
+  default: ({ children, href, className }) => createElement("a", { href, className }, children),
+}))
+mock.module("next/image", () => ({
+  default: ({ src, alt, className }) => createElement("img", { src, alt, className }),
+}))
+mock.module("../src/app/actions", () => ({ logout: mock() }))
+mock.module("../src/app/forms", () => ({ Feedback: () => null }))
+mock.module("../src/app/order-actions", () => ({ placeOrder: mock() }))
+mock.module("../src/app/home-banner", () => ({ HomeBanner: () => null }))
+mock.module("../src/app/home-map", () => ({ HomeMap: () => null }))
+
+const { default: Account } = await import("../src/app/account/page")
+const { default: Catalog } = await import("../src/app/catalog/page")
+const { AddLine, OrderDraft } = await import("../src/app/catalog/draft")
+const { default: Home } = await import("../src/app/page")
+const { default: Layout } = await import("../src/app/layout")
+const { default: Orders } = await import("../src/app/orders/page")
+const { PrideSite } = await import("../src/app/pride-site")
+const { default: Products } = await import("../src/app/products/page")
+const { default: ProductPage } = await import("../src/app/products/[handle]/page")
+const { ProductDetails } = await import("../src/app/products/[handle]/product-details")
+const { orderDraftKey } = await import("../src/lib/order-draft-key")
+
+const company = { company_name: "Мастерская", company_location: "Пенза" }
+const profile = { company, email: "buyer@example.test" }
+const product = {
+  id: "p1",
+  handle: "губка",
+  title: "Губка",
+  description: "Для посуды",
+  images: [{ url: "https://example.test/first.png", alt: null }, { url: "https://example.test/second.png", alt: "Второй ракурс" }],
+  variants: [
+    { id: "v1", title: "Синяя", sku: "BLUE", items_per_pack: 2, items_per_box: 10 },
+    { id: "v2", title: "Белая", sku: "WHITE", items_per_pack: 3, items_per_box: 12 },
+  ],
+}
+const productPath = "/portal/public-catalog?handle=%D0%B3%D1%83%D0%B1%D0%BA%D0%B0&limit=1"
+const order = {
+  id: "o1", created_at: "2026-12-02T09:00:00Z", status_label: "Заказ создан",
+  effective_total_kopecks: 15000000, proposal: { status: "pending" },
+}
+
+function respond(path, data, status = 200) {
+  responses.set(path, { data, status })
+}
+
+beforeEach(() => {
+  responses.clear()
+  cookies.clear()
+  requests.length = 0
+  for (const [key, value] of Object.entries(globals)) {
+    Object.defineProperty(globalThis, key, { configurable: true, writable: true, value })
+  }
+  window.sessionStorage.clear()
+  globalThis.fetch = mock(async (target, options) => {
+    const url = new URL(target)
+    const path = url.pathname + url.search
+    requests.push([path, options.headers.Authorization])
+    const response = responses.get(path)
+    assert.ok(response, `Unexpected request for ${path}`)
+    if (response instanceof Error) throw response
+    return Response.json(response.data, { status: response.status })
+  })
+})
+
+const realFetch = globalThis.fetch
+afterEach(async () => {
+  if (root) await act(() => root.unmount())
+  root = undefined
+  globalThis.fetch = realFetch
+  for (const [key, descriptor] of originals) {
+    if (descriptor) Object.defineProperty(globalThis, key, descriptor)
+    else delete globalThis[key]
+  }
+})
+afterAll(() => window.happyDOM.close())
+
+async function renderSite(element) {
+  const transition = await PrideSite(element.props)
+  return renderToStaticMarkup(transition.props.children)
+}
+
+test("the public header routes visitors, buyers, managers and administrators by verified session", async () => {
+  const home = Home()
+  async function accountLink() {
+    document.body.innerHTML = await renderSite(home)
+    const link = document.querySelector(".pride-account")
+    return [link.getAttribute("href"), link.textContent]
+  }
+  assert.deepEqual(await accountLink(), ["/login", "Личный кабинет"])
+  assert.equal(requests.length, 0)
+
+  cookies.set("pride_customer", "buyer")
+  respond("/portal/me", profile)
+  assert.deepEqual(await accountLink(), ["/account", "Личный кабинетМастерская"])
+  assert.deepEqual(requests.at(-1), ["/portal/me", "Bearer buyer"])
+
+  cookies.set("pride_user", "staff")
+  respond("/admin/portal/me", { role: "manager" })
+  assert.deepEqual(await accountLink(), ["/staff", "Личный кабинет (Менеджер)"])
+  assert.deepEqual(requests.at(-1), ["/admin/portal/me", "Bearer staff"])
+  respond("/admin/portal/me", { role: "administrator" })
+  assert.deepEqual(await accountLink(), ["/staff", "Личный кабинет (Администратор)"])
+  respond("/admin/portal/me", {}, 403)
+  assert.deepEqual(await accountLink(), ["/account", "Личный кабинетМастерская"])
+  respond("/portal/me", {}, 503)
+  assert.deepEqual(await accountLink(), ["/login", "Личный кабинет"])
+  respond("/portal/me", {}, 400)
+  await assert.rejects(() => renderSite(home), /Portal returned 400/)
+})
+
+test("the account and order history show the buyer's orders and keep profile navigation on temporary failure", async () => {
+  await assert.rejects(Account, /redirect \/login/)
+  cookies.set("pride_customer", "buyer")
+  respond("/portal/me", profile)
+  respond("/portal/orders?limit=5", { orders: [order] })
+  const account = renderToStaticMarkup(await Account())
+  assert.match(account, /buyer@example\.test/)
+  assert.match(account, /href="\/orders\/o1".*Ожидает решения по предложению/)
+  assert.match(account, /href="\/chat"/)
+
+  respond("/portal/orders?limit=30&offset=0", { orders: [{ ...order, proposal: null }], count: 1 })
+  const history = renderToStaticMarkup(await Orders({ searchParams: Promise.resolve({}) }))
+  assert.match(history, /href="\/orders\/o1"/)
+  assert.doesNotMatch(history, /Ожидает решения/)
+  assert.match(renderToStaticMarkup(Layout({ children: "Кабинет" })), /href="\/account"/)
+
+  respond("/portal/orders?limit=5", { orders: [] })
+  assert.match(renderToStaticMarkup(await Account()), /У компании пока нет заявок/)
+  responses.set("/portal/orders?limit=5", new TypeError("fetch failed"))
+  assert.match(renderToStaticMarkup(await Account()), /buyer@example\.test.*Последние заявки временно недоступны/)
+  respond("/portal/orders?limit=5", {}, 400)
+  await assert.rejects(Account, /Portal returned 400/)
+  respond("/portal/orders?limit=5", { orders: [] })
+  respond("/portal/me", {}, 401)
+  await assert.rejects(Account, /redirect \/login/)
+})
+
+test("the storefront follows pagination and links each published product by its encoded handle", async () => {
+  respond("/portal/public-catalog?limit=100&offset=0", { products: [], next_offset: null })
+  assert.match(await renderSite(await Products()), /В каталоге пока нет опубликованных товаров/)
+  respond("/portal/public-catalog?limit=100&offset=0", { products: [product], next_offset: 100 })
+  respond("/portal/public-catalog?limit=100&offset=100", {
+    products: [{ ...product, id: "p2", handle: "cloth", images: product.images.slice(0, 1), description: null }],
+    next_offset: null,
+  })
+  const html = await renderSite(await Products())
+  assert.match(html, /href="\/products\/%D0%B3%D1%83%D0%B1%D0%BA%D0%B0"/)
+  assert.match(html, /href="\/products\/cloth"/)
+  assert.equal((html.match(/class="pride-product-hover"/g) ?? []).length, 1)
+})
+
+test("the product page keeps prices private and adds only approved catalog variants to the draft", async () => {
+  const page = (handle = product.handle) => ProductPage({ params: Promise.resolve({ handle }) })
+  await assert.rejects(() => page(""), /not found/)
+  await assert.rejects(() => page("x".repeat(201)), /not found/)
+  assert.equal(requests.length, 0)
+  respond(productPath, { products: [] })
+  await assert.rejects(page, /not found/)
+  respond(productPath, { products: [product] })
+
+  const guest = await renderSite(await page())
+  assert.match(guest, /href="\/apply".*Регистрация/)
+  assert.doesNotMatch(guest, /pride-product-price/)
+  assert.match(guest, /href="#contacts".*Связаться с менеджером/)
+  cookies.set("pride_customer", "buyer")
+  respond("/portal/me", profile)
+  const privatePath = productPath.replace("public-catalog", "catalog")
+  respond(privatePath, {}, 403)
+  assert.match(await renderSite(await page()), /Регистрация/)
+  respond(privatePath, {}, 500)
+  await assert.rejects(page, /Portal returned 500/)
+  respond(privatePath, { products: [] })
+  assert.match(await renderSite(await page()), /Недоступно для заказа/)
+  respond(privatePath, { products: [{ id: "p1", variants: [{ id: "v1", unit_amount_kopecks: 45000 }] }] })
+  const buyer = await renderSite(await page())
+  assert.match(buyer, /450.*за коробку/)
+  assert.match(buyer, /В корзину: Губка · Синяя/)
+  assert.doesNotMatch(buyer, /Регистрация/)
+
+  respond("/portal/catalog?limit=30&offset=0", { products: [], count: 0 })
+  assert.match(renderToStaticMarkup(await Catalog({ searchParams: Promise.resolve({}) })), /Заявка на заказ/)
+  assert.match(orderDraftKey("buyer"), /^pride-draft:[a-f0-9]{64}$/)
+  assert.notEqual(orderDraftKey("buyer"), orderDraftKey("other"))
+})
+
+test("the gallery and variant selection update the image and the line added to the draft", async () => {
+  root = createRoot(document.body)
+  const storageKey = orderDraftKey("buyer")
+  const render = (details, prices) => act(() => root.render(createElement(OrderDraft, {
+    storageKey, summaryAfterProducts: true,
+  }, createElement(ProductDetails, { product: details, prices }))))
+  await render(product, { v1: null, v2: 45000 })
+  assert.equal(document.querySelector("#order-draft"), null)
+  assert.match(document.body.textContent, /Недоступно для заказа/)
+  assert.equal(document.querySelector(".pride-product-detail-photo img").alt, "Губка")
+  await act(() => document.querySelector('[aria-label="Второй ракурс"]').click())
+  assert.equal(document.querySelector(".pride-product-detail-photo img").alt, "Второй ракурс")
+  const select = document.querySelector("select")
+  await act(() => {
+    select.value = "1"
+    select.dispatchEvent(new window.Event("change", { bubbles: true }))
+  })
+  assert.match(document.querySelector(".pride-product-specs").textContent, /WHITE/)
+  await act(() => document.querySelector("button.pride-product-order").click())
+  await act(() => document.querySelector("button.pride-product-order").click())
+  assert.match(document.querySelector("#order-draft").textContent, /Губка · Белая/)
+  assert.deepEqual(JSON.parse(window.sessionStorage.getItem(storageKey)).items.map(item => [item.variant_id, item.quantity]), [["v2", 2]])
+  await act(() => document.querySelector('button[aria-label^="Убрать"]').click())
+  assert.equal(window.sessionStorage.getItem(storageKey), null)
+  assert.equal(document.querySelector("#order-draft"), null)
+
+  await render({ ...product, variants: product.variants.slice(0, 1), images: product.images.slice(0, 1), description: null }, null)
+  assert.equal(document.querySelector("select"), null)
+  assert.equal(document.querySelector(".pride-product-detail-photo img").alt, "Губка")
+  assert.equal(document.querySelector("a.pride-product-order").getAttribute("href"), "/apply")
+})
+
+test("the portal draft retains its original button and prevents quantities above the limit", async () => {
+  const line = { variant_id: "v1", variant_title: "Синяя", product_title: "Губка", unit_amount_kopecks: 45000, quantity: 10000 }
+  window.sessionStorage.setItem("draft", JSON.stringify({ id: "d1", items: [line] }))
+  root = createRoot(document.body)
+  await act(() => root.render(createElement(OrderDraft, { storageKey: "draft" }, createElement(AddLine, { line }))))
+  const add = document.querySelector('button[aria-label^="Добавить"]')
+  assert.equal(add.className, "secondary")
+  assert.equal(add.disabled, true)
+  assert.equal(document.body.firstElementChild.id, "order-draft")
+})

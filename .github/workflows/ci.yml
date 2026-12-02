@@ -171,7 +171,7 @@ jobs:
         run: |
           bun test --isolate --coverage --coverage-reporter=lcov --coverage-dir="$RUNNER_TEMP/lcov" \
             tests/portal-url.test.mjs tests/portal-attachment.test.mjs tests/home-map.test.mjs \
-            tests/pride-catalog-navigation.test.mjs tests/staff-invitations.test.mjs
+            tests/pride-catalog-navigation.test.mjs tests/staff-invitations.test.mjs tests/storefront.test.mjs
       - name: Make LCOV source paths relative to the repository
         working-directory: .
         env:

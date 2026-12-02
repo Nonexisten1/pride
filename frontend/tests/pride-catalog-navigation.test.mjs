@@ -23,6 +23,7 @@ mock.module("next/link", () => ({
 }))
 
 const { PrideCatalogLink, RestoreHomeScroll } = await import("../src/app/pride-catalog-navigation")
+const { ProductLink, RestoreProductCatalogScroll } = await import("../src/app/products/product-navigation")
 let root
 
 beforeAll(() => {
@@ -50,9 +51,9 @@ afterAll(async () => {
   }
 })
 
-async function clickLink(href, scrollY, expectedScroll, expectedTransition) {
+async function clickLink(href, scrollY, expectedScroll, expectedTransition, Link = PrideCatalogLink) {
   Object.defineProperty(window, "scrollY", { configurable: true, value: scrollY })
-  await act(() => root.render(createElement(PrideCatalogLink, { href }, "Navigate")))
+  await act(() => root.render(createElement(Link, { href }, "Navigate")))
   const link = document.querySelector("a")
   assert.equal(link.getAttribute("href"), href)
   assert.equal(link.dataset.scroll, String(expectedScroll))
@@ -78,4 +79,15 @@ test("returns to the top of home after a direct catalog visit", async () => {
   await clickLink("/", 280, false, "pride-catalog-close")
   await act(() => root.render(createElement(RestoreHomeScroll)))
   assert.deepEqual(scrollTo.mock.calls, [[{ top: 0, behavior: "instant" }]])
+})
+
+test("opening a product and returning restores the catalog position once", async () => {
+  await act(() => root.render(createElement(RestoreProductCatalogScroll)))
+  assert.equal(scrollTo.mock.calls.length, 0)
+  await clickLink("/products/sponge", 640, true, "pride-product-open", ProductLink)
+  await clickLink("/products", 120, false, "pride-product-close", ProductLink)
+  await act(() => root.render(createElement(RestoreProductCatalogScroll)))
+  await act(() => root.render(null))
+  await act(() => root.render(createElement(RestoreProductCatalogScroll)))
+  assert.deepEqual(scrollTo.mock.calls, [[{ top: 640, behavior: "instant" }]])
 })
