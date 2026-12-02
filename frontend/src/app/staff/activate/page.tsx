@@ -45,7 +45,7 @@ export default function ActivateManagerPage() {
         <Feedback error={passwordError} />
         <p className="text-sm">От 12 до 128 символов.</p>
         <Feedback error={result.error} />
-        <button className="justify-self-start" disabled={pending}>{pending ? "Сохраняем…" : "Активировать доступ"}</button>
+        <button type="submit" className="justify-self-start" disabled={pending}>{pending ? "Сохраняем…" : "Активировать доступ"}</button>
       </form>}
   </section>
 }

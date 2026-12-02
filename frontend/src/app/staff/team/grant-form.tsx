@@ -36,16 +36,16 @@ export function GrantForm() {
         }} required />
     </label>
     <Feedback error={result.error} />
-    <button className="justify-self-start" name="operation" value="lookup" disabled={pending}>Проверить email</button>
+    <button type="submit" className="justify-self-start" name="operation" value="lookup" disabled={pending}>Проверить email</button>
     {current.invitation_id && <input type="hidden" name="invitation_id" value={current.invitation_id} />}
     {current.expires_at && <input type="hidden" name="expires_at" value={current.expires_at} />}
     {current.user_id && <input type="hidden" name="user_id" value={current.user_id} />}
-    {current.status === "unassigned" && <button name="operation" value="grant" disabled={pending}
+    {current.status === "unassigned" && <button type="submit" name="operation" value="grant" disabled={pending}
       onClick={event => { if (!window.confirm(`Назначить менеджером ${current.email}?`)) event.preventDefault() }}>
       Назначить менеджером
     </button>}
     {(current.status === "new" || current.status === "revoked") &&
-      <button name="operation" value="issue" disabled={pending}>Создать приглашение</button>}
+      <button type="submit" name="operation" value="issue" disabled={pending}>Создать приглашение</button>}
     {current.status === "manager" && <p role="status">У сотрудника есть роль менеджера.</p>}
     {current.status === "administrator" && <p role="status">У сотрудника есть роль администратора.</p>}
     {current.status === "email_in_use" && <p role="status">Этот email занят другой учётной записью. Укажите другой рабочий email.</p>}
@@ -54,11 +54,11 @@ export function GrantForm() {
     {current.status === "pending" && current.expires_at &&
       <p role="status">Ожидает активации до {expiryFormat.format(new Date(current.expires_at))} по Москве.</p>}
     {(current.status === "pending" || current.status === "expired") && <div className="flex flex-wrap gap-3">
-      <button name="operation" value="replace" disabled={pending}
+      <button type="submit" name="operation" value="replace" disabled={pending}
         onClick={event => { if (!window.confirm("Выпустить новую ссылку? Ссылка из предыдущего письма перестанет работать.")) event.preventDefault() }}>
         Выпустить новую ссылку
       </button>
-      {current.status === "pending" && <button name="operation" value="revoke" disabled={pending}
+      {current.status === "pending" && <button type="submit" name="operation" value="revoke" disabled={pending}
         onClick={event => { if (!window.confirm("Отозвать приглашение? Ссылка перестанет работать.")) event.preventDefault() }}>
         Отозвать
       </button>}
