@@ -23,19 +23,15 @@ html:active-view-transition-type(pride-catalog-open, pride-catalog-close) {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  ::view-transition-old(.pride-catalog-slide),
-  ::view-transition-new(.pride-catalog-slide) { animation: none; }
-}
-
 @keyframes pride-catalog-slide {
   from { transform: translateY(100dvh); }
   to { transform: translateY(0); }
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  .pride-product-detail-grid { view-transition-name: pride-product-panel; }
+
   html:active-view-transition-type(pride-product-open, pride-product-close) {
-    & .pride-product-detail-grid { view-transition-name: pride-product-panel; }
     &::view-transition-group(root) { animation: none; }
     &::view-transition-group(pride-product-panel) { z-index: 1; }
     &::view-transition-old(root) { animation: pride-product-fade-out 300ms linear both; }
@@ -49,9 +45,9 @@ html:active-view-transition-type(pride-catalog-open, pride-catalog-close) {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  html:active-view-transition-type(pride-product-open, pride-product-close) {
-    &::view-transition-group(*), &::view-transition-old(*), &::view-transition-new(*) { animation: none; }
-  }
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) { animation: none; }
 }
 
 @keyframes pride-product-fade-out { to { opacity: 0; } }

@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation"
 import Link from "next/link"
 import localFont from "next/font/local"
+import { ViewTransition } from "react"
 import { portal, PortalError, session } from "../../../lib/portal"
 import { orderDraftKey } from "../../../lib/order-draft-key"
 import type { PublicCatalogPage } from "../../../lib/public-catalog"
@@ -38,7 +39,11 @@ export default async function ProductPage({ params }: { params: Promise<{ handle
     }
   }
 
-  const details = <ProductDetails key={product.id} product={product} prices={prices} />
+  const details = <ViewTransition name="pride-product-panel" key={product.id} default="none"
+    enter={{ "pride-product-open": "auto", default: "none" }}
+    exit={{ "pride-product-close": "auto", default: "none" }}>
+    <ProductDetails product={product} prices={prices} />
+  </ViewTransition>
 
   return <PrideSite catalog product>
     <article className={`pride-wrap pride-product-detail ${prata.variable}`} aria-labelledby="product-name">
