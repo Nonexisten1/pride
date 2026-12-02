@@ -18,7 +18,7 @@ export default async function setup({ container }: ExecArgs) {
     const registered = await auth.register("emailpass", { body: { email, password } })
     if (!registered.authIdentity) throw new Error("Fixture registration failed")
     const { result } = await createUserAccountWorkflow(container).run({ input: {
-      authIdentityId: registered.authIdentity.id, userData: { email, first_name: "Test manager" },
+      authIdentityId: registered.authIdentity.id, userData: { email: name === "unassigned" ? email.toUpperCase() : email, first_name: "Test manager" },
     } })
     return { email, password, user_id: result.id }
   }
