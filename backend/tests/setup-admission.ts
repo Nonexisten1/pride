@@ -62,14 +62,17 @@ export default async function setup({ container }: ExecArgs) {
     })),
   } })
   const variantTitle = "Коробка"
+  const storefront = process.env.FRONTEND_SMOKE_URL ?? "http://127.0.0.1:3000"
   await createProductsWorkflow(container).run({ input: {
     products: orderProducts.map(({ title, amount }, index) => ({
       title, handle: `browser-order-product-${index}-${run}`,
       status: ProductStatus.PUBLISHED, category_ids: [categories[index].id],
+      images: [{ url: new URL(`/pride-catalog/imgPrideFibraForte${index + 1}.png`, storefront).href, rank: 0 }],
       options: [{ title: "Фасовка", values: [variantTitle] }],
       variants: [{
         title: variantTitle, sku: `ORDER-${index}-${run}`, manage_inventory: false,
         options: { Фасовка: variantTitle }, prices: [{ amount, currency_code: "rub" }],
+        metadata: { items_per_pack: 1, packs_per_box: 1 },
       }],
     })),
   } })
