@@ -47,8 +47,8 @@ export function CompanyControls({ company, members }: { company: Company; member
       <input type="hidden" name="operation" value="decision" />
       <h2>Решение по заявке</h2>
       <div className="flex flex-wrap gap-3">
-        <button name="status" value="approved" disabled={!ready || pending || company.status === "approved"}>Одобрить</button>
-        <button className="secondary" name="status" value="rejected" disabled={!ready || pending || company.status === "rejected"}>Отклонить</button>
+        <button type="submit" name="status" value="approved" disabled={!ready || pending || company.status === "approved"}>Одобрить</button>
+        <button type="submit" className="secondary" name="status" value="rejected" disabled={!ready || pending || company.status === "rejected"}>Отклонить</button>
       </div>
     </form>}
     {company.status === "approved" && <section className="panel grid gap-4">
@@ -56,7 +56,7 @@ export function CompanyControls({ company, members }: { company: Company; member
       <form action={submit} className="grid gap-3" onSubmit={clearCopy}>
         <input type="hidden" name="operation" value="invite" />
         <label>Email сотрудника<input name="email" type="email" value={email} onChange={event => setEmail(event.target.value)} maxLength={254} required /></label>
-        <button className="justify-self-start" disabled={!ready || pending || Boolean(recipient && recipient.status !== "invited")}>
+        <button type="submit" className="justify-self-start" disabled={!ready || pending || Boolean(recipient && recipient.status !== "invited")}>
           {recipient?.status === "invited" ? "Выдать новое приглашение" : "Выдать приглашение"}
         </button>
       </form>
@@ -65,7 +65,7 @@ export function CompanyControls({ company, members }: { company: Company; member
         <input type="hidden" name="email" value={result.replaceEmail} />
         <input type="hidden" name="replace" value="true" />
         <p>Для {result.replaceEmail} уже есть действующая ссылка. После перевыпуска она перестанет работать.</p>
-        <button className="justify-self-start" disabled={!ready || pending}>Подтвердить и выдать новое приглашение</button>
+        <button type="submit" className="justify-self-start" disabled={!ready || pending}>Подтвердить и выдать новое приглашение</button>
       </form>}
       {invitation && <div className="notice grid gap-2">
         <p>Для {invitation.email}, действует до {expiration} МСК.</p>
@@ -85,7 +85,7 @@ export function CompanyControls({ company, members }: { company: Company; member
           }}>
             <input type="hidden" name="operation" value="disable-member" />
             <input type="hidden" name="member_id" value={member.id} />
-            <button className="secondary" disabled={!ready || pending}>Отключить доступ</button>
+            <button type="submit" className="secondary" disabled={!ready || pending}>Отключить доступ</button>
           </form>}
         </li>)}
       </ul>}

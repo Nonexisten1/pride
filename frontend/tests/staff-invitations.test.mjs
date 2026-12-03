@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { afterEach, mock, test } from "bun:test"
 import { Window } from "happy-dom"
 import { act, createElement } from "react"
+import { renderToStaticMarkup } from "react-dom/server"
 
 const api = mock()
 const session = mock(async () => "staff-session")
@@ -16,7 +17,11 @@ class PortalError extends Error {
 mock.module("../src/lib/portal", () => ({ portal: api, session, PortalError, clearSession: mock(), signIn: mock() }))
 mock.module("server-only", () => ({}))
 mock.module("next/cache", () => ({ revalidatePath: refresh }))
+mock.module("next/link", () => ({
+  default: ({ prefetch: _prefetch, ...props }) => createElement("a", props),
+}))
 mock.module("next/navigation", () => ({
+  useRouter: () => ({ refresh }),
   redirect: path => { throw new Error(`redirect ${path}`) },
   notFound: () => { throw new Error("not found") },
 }))
@@ -27,6 +32,11 @@ const { default: ActivateManager } = await import("../src/app/staff/activate/pag
 const { activateManager, previewManagerInvitation } = await import("../src/app/staff/activate/actions")
 const { default: Team } = await import("../src/app/staff/team/page")
 const { staffEmails } = await import("../src/lib/staff")
+const { CompanyControls } = await import("../src/app/staff/[id]/controls")
+const { default: CompanyPage } = await import("../src/app/staff/[id]/page")
+const { default: StaffOrder } = await import("../src/app/staff/orders/[id]/page")
+const { updateOrder } = await import("../src/app/staff/orders/actions")
+const { ChatThread } = await import("../src/app/chat/thread")
 
 const email = "manager@example.test"
 const token = "a".repeat(64)
@@ -193,4 +203,92 @@ test("activation form handles an incomplete or rejected link and requires matchi
     assert.ok(document.body.textContent.includes("Доступ активирован"))
     assert.equal(document.querySelector("a").getAttribute("href"), "/staff/login")
   })
+})
+
+const company = {
+  id: "pco_company", status: "approved", company_name: "Test company",
+  email: "buyer@example.test", callback_moscow_from: "2026-12-10T09:00:00",
+  callback_moscow_until: "2026-12-10T10:00:00",
+}
+
+test("company forms work without a manager assignment and only enable controls after mounting", async () => {
+  const pending = { ...company, status: "pending" }
+  const markup = renderToStaticMarkup(createElement(CompanyControls, { company: pending, members: [] }))
+  assert.match(markup, /<button[^>]*type="submit"[^>]*disabled[^>]*>Одобрить/)
+  assert.doesNotMatch(markup, /manager_id/)
+
+  const buyer = { id: "pcm_buyer", status: "active", email: "other@example.test" }
+  const content = () => createElement(CompanyControls, { company, members: [buyer] })
+  await renderInDom(content, "https://portal.example.test/staff/pco_company", async (window, document) => {
+    const formFor = operation => [...document.forms].find(form => form.elements.operation.value === operation)
+    assert.equal(formFor("decision"), undefined)
+    const inviteForm = formFor("invite")
+    const invite = inviteForm.querySelector("button[type=submit]")
+    assert.ok(invite && !invite.disabled)
+    const disable = formFor("disable-member").querySelector("button[type=submit]")
+    assert.ok(disable && !disable.disabled)
+
+    api.mockRejectedValueOnce(new PortalError(409))
+    await act(async () => inviteForm.requestSubmit(invite))
+    const replacement = [...document.forms].find(form => form.elements.replace?.value === "true")
+    assert.ok(replacement)
+    const replaceButton = replacement.querySelector("button[type=submit]")
+    assert.ok(replaceButton && !replaceButton.disabled)
+    api.mockResolvedValueOnce({ email: company.email, token, expires_at: "2026-12-10T12:00:00Z" })
+    await act(async () => replacement.requestSubmit(replaceButton))
+    assert.deepEqual(api.mock.lastCall[1].body, { email: company.email, replace: true })
+
+    const copy = document.querySelector("button[type=button]")
+    const write = mock().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: write } })
+    await act(async () => copy.click())
+    assert.match(write.mock.lastCall[0], new RegExp(`/activate#${token}`))
+  })
+})
+
+test("company and order pages show the current manager's controls and recorded author", async () => {
+  const order = {
+    id: "por_order", status: "submitted", company_id: company.id, proposal: null,
+    created_at: "2026-12-10T09:00:00Z", effective_items: [], effective_total_kopecks: 15000000, items: [],
+  }
+  const message = { id: "history", text: "Запись в истории", author_email: email, created_at: order.created_at }
+  const params = id => ({ params: Promise.resolve({ id }) })
+  const context = (role, currentCompany) => {
+    api.mockImplementation(async url => {
+      if (url === "/admin/portal/me") return { role }
+      if (url.startsWith("/admin/portal/staff?")) throw new PortalError(403)
+      if (url.endsWith("/members")) return { members: [] }
+      if (url.endsWith("/messages")) return { messages: [message] }
+      if (url.endsWith(order.id)) return { order }
+      if (url.endsWith(company.id)) return { company: currentCompany }
+      throw new Error(`Unexpected portal request ${url}`)
+    })
+  }
+  context("manager", company)
+  const companyMarkup = renderToStaticMarkup(await CompanyPage(params(company.id)))
+  assert.match(companyMarkup, /Выдать приглашение/)
+  assert.doesNotMatch(companyMarkup, /manager_id/)
+  const manager = renderToStaticMarkup(await StaffOrder(params(order.id)))
+  assert.match(manager, /Подтвердить заявку/)
+  assert.match(manager, /manager@example\.test/)
+
+  for (const [role, currentCompany] of [
+    ["administrator", company], ["manager", { ...company, status: "rejected" }],
+  ]) {
+    context(role, currentCompany)
+    const readOnly = renderToStaticMarkup(await StaffOrder(params(order.id)))
+    assert.doesNotMatch(readOnly, /Подтвердить заявку/)
+  }
+  api.mockRejectedValueOnce(new PortalError(403))
+  assert.match((await updateOrder(order.id, {}, field({ operation: "confirm" }))).error, /менеджер портала/)
+})
+
+test("chat shows a named manager when the feed provides an author", async () => {
+  api.mockResolvedValue({ messages: [
+    { id: "manager", sender_type: "manager", text: "Именное сообщение", author_email: email, created_at: "2026-12-10T09:00:00Z" },
+    { id: "buyer", sender_type: "customer", text: "Ответ", created_at: "2026-12-10T09:01:00Z" },
+  ], has_more: false })
+  const markup = renderToStaticMarkup(await ChatThread({ company: company.id, query: {} }))
+  assert.match(markup, /manager@example\.test/)
+  assert.match(markup, /Закупщик/)
 })
