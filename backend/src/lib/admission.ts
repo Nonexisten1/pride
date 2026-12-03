@@ -47,13 +47,16 @@ export async function administrator(req: MedusaRequest) {
   return staff
 }
 export async function scopedCompany(req: MedusaRequest, id: string) {
-  const staff = await staffFor(req)
-  const company = await admission(req.scope).retrieveCompany(id)
-  if (staff.role !== "administrator" && company.manager_id !== staff.user_id) {
-    throw new MedusaError(MedusaError.Types.NOT_FOUND, "Company not found")
-  }
-  return company
+  await staffFor(req)
+  return admission(req.scope).retrieveCompany(id)
 }
+export async function staffAuthorEmails(req: MedusaRequest, ids: (string | null | undefined)[]) {
+  const authors = [...new Set(ids.filter((id): id is string => Boolean(id)))]
+  if (!authors.length) return new Map<string, string>()
+  const users = await req.scope.resolve<IUserModuleService>(Modules.USER).listUsers({ id: authors })
+  return new Map(users.map(user => [user.id, user.email]))
+}
+
 export async function customerAccount(req: MedusaRequest) {
   const context = actor(req)
   if (context?.actor_type !== "customer" || !context.actor_id) throw forbidden()
@@ -95,25 +98,14 @@ export async function submitApplication(req: MedusaRequest) {
 export async function companyAction(req: MedusaRequest, id: string, action: string) {
   return locked(req.scope, `company:${id}`, async signal => {
     const service = admission(req.scope)
-    const company = await scopedCompany(req, id)
     const staff = await staffFor(req)
+    const company = await service.retrieveCompany(id)
     const clearInvitations = () => service.updateCompanyMembers({
       selector: { company_id: id },
       data: { invitation_hash: null, invitation_expires_at: null },
     })
-    if (action === "assign") {
-      await administrator(req)
-      const input = parse(z.object({ manager_id: text(100) }).strict(), req.body)
-      const [manager] = await service.listStaffMembers({ user_id: input.manager_id, role: "manager" })
-      if (!manager) throw invalid("Assign an existing portal manager")
-      checkLock(signal)
-      await clearInvitations()
-      const updated = await service.updateCompanies({ id, manager_id: manager.user_id })
-      return companyView(updated)
-    }
     if (action === "decision") {
       const input = parse(z.object({ status: z.enum(["approved", "rejected"]) }).strict(), req.body)
-      if (!company.manager_id) throw invalid("Assign a manager before reviewing the application")
       const [registered] = await service.listCompanyMembers({ company_id: id, customer_id: { $ne: null } }, { take: 1 })
       if (registered) throw invalid("An active company cannot be reviewed as a new application")
       checkLock(signal)
@@ -123,7 +115,7 @@ export async function companyAction(req: MedusaRequest, id: string, action: stri
     if (action === "invite") {
       const input = parse(z.object({ email: z.string().trim().email().max(254).toLowerCase().optional(),
         replace: z.boolean().optional() }).strict(), req.body)
-      if (company.status !== "approved" || !company.manager_id) throw invalid("Company must be approved and assigned")
+      if (company.status !== "approved") throw invalid("Company must be approved")
       const email = input.email ?? company.email
       const [member] = await service.listCompanyMembers({ company_id: id, email }, { take: 1 })
       if (member?.customer_id || member?.disabled_at) throw invalid("This employee already has a membership")
@@ -141,7 +133,7 @@ export async function companyAction(req: MedusaRequest, id: string, action: stri
       const invitation = { invitation_hash: tokenHash(token), invitation_expires_at: expires_at }
       if (member) await service.updateCompanyMembers({ id: member.id, ...invitation })
       else await service.createCompanyMembers({ company_id: id, email, ...invitation })
-      return { token, email, manager_id: company.manager_id, expires_at }
+      return { token, email, expires_at }
     }
     if (action === "disable-member") {
       const { member_id } = parse(z.object({ member_id: text(100) }).strict(), req.body)
@@ -166,7 +158,7 @@ export async function acceptInvitation(req: MedusaRequest) {
   return locked(req.scope, `company:${candidate.company_id}`, async signal => {
     const company = await service.retrieveCompany(candidate.company_id)
     const member = await service.retrieveCompanyMember(candidate.id)
-    try { validateInvitation({ ...member, status: company.status, manager_id: company.manager_id }, hash) } catch { throw invalid("Invitation is invalid or expired") }
+    try { validateInvitation({ ...member, status: company.status }, hash) } catch { throw invalid("Invitation is invalid or expired") }
     return locked(req.scope, `email:${createHash("sha256").update(member.email).digest("hex")}`, async emailSignal => {
       checkLock(signal)
       checkLock(emailSignal)

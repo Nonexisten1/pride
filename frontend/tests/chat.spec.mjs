@@ -5,9 +5,9 @@ import { browserBaseURL, readBrowserFixtures, signIn } from "./browser-helpers.m
 
 test.use({ baseURL: browserBaseURL })
 
-test("the assigned manager downloads the XLSX uploaded by the buyer", async ({ page: buyer, browser, baseURL }) => {
+test("another manager downloads the XLSX uploaded by the buyer", async ({ page: buyer, browser, baseURL }) => {
   const { approvedBuyer, managers } = readBrowserFixtures()
-  const managerAccount = managers?.[0]
+  const managerAccount = managers?.[1]
   if (!approvedBuyer || !managerAccount) {
     throw new Error("Regenerate the chat fixtures with bun run test:admission:setup")
   }

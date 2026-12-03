@@ -109,23 +109,22 @@ test("public pages work and protected pages redirect to the correct sign-in", as
   await expectPage("/login", "Вход покупателя")
   await expectPage("/staff/login", "Вход для сотрудников")
   for (const path of ["/account", "/catalog", "/orders", "/chat"]) await assertRedirect(path, "/login")
-  for (const path of ["/staff", "/staff/orders", "/staff/team", "/staff/statistics"]) {
+  for (const path of ["/staff", "/staff/orders", "/staff/team"]) {
     await assertRedirect(path, "/staff/login")
   }
 })
 
-test("administrator can open staff management and statistics", {
+test("administrator can open staff management and the statistics page is retired", {
   skip: !admin.email || !admin.password,
 }, async () => {
   const cookie = await cookieFor("user", admin.email, admin.password)
   const landing = await expectPage("/", "Личный кабинет (Администратор)", cookie)
   assert.match(landing.text, /class="pride-account[^"]*" href="\/staff"/)
   const home = await expectPage("/staff", "Заявки компаний", cookie)
-  assert.ok(home.text.includes('href="/staff/team"') && home.text.includes('href="/staff/statistics"'))
+  assert.ok(home.text.includes('href="/staff/team"') && !home.text.includes('href="/staff/statistics"'))
   await expectPage("/staff/team", "Портальные роли", cookie)
   await expectPage("/staff/orders", "Заказы покупателей", cookie)
-  await expectPage("/staff/statistics?from=2026-01-01&to=2027-01-01", "Статистика менеджеров", cookie)
-  await expectPage("/staff/statistics?from=2026-02-02&to=2026-02-02", "Конец периода должен быть позже начала.", cookie)
+  assert.equal((await page("/staff/statistics", cookie)).status, 404)
 })
 
 test("manager can open orders while administrative pages remain closed", {

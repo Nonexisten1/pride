@@ -1,0 +1,130 @@
+require("ts-node/register/transpile-only")
+const { test } = require("node:test")
+const assert = require("node:assert/strict")
+const { Modules, ContainerRegistrationKeys } = require("@medusajs/framework/utils")
+const { GET: listCompanies } = require("../src/api/admin/portal/companies/route.ts")
+const { companyAction, acceptInvitation, scopedCompany } = require("../src/lib/admission.ts")
+const { listOrders, readOrder, submitOrder, recordOrderAction, orderMessages } = require("../src/lib/order-requests.ts")
+const { listChat } = require("../src/lib/company-chat.ts")
+
+function fixture() {
+  const company = {
+    id: "company", status: "approved", email: "office@example.test",
+    callback_from: new Date("2030-01-03T08:00:00Z"),
+    callback_until: new Date("2030-01-03T09:00:00Z"),
+  }
+  const buyer = { id: "member", company_id: company.id, email: company.email }
+  const order = {
+    id: "order", company_id: company.id, status: "submitted", total_kopecks: 15000000,
+    items: { lines: [{ variant_id: "variant", quantity: 1, unit_amount_kopecks: 15000000 }] },
+  }
+  const email = "manager@example.test"
+  const service = {
+    listStaffMembers: async ({ user_id }) => user_id === "unknown" ? [] : [{
+      user_id, role: user_id === "admin" ? "administrator" : "manager",
+    }],
+    retrieveCompany: async id => { assert.equal(id, company.id); return company },
+    listAndCountCompanies: async filter => {
+      assert.deepEqual(filter, { email: company.email })
+      return [[company], 1]
+    },
+    listCompanies: async ({ id, status }) => [{ id, status }],
+    listCompanyMembers: async filter => {
+      if (filter.customer_id === "buyer" || filter.invitation_hash === buyer.invitation_hash && filter.invitation_hash) return [buyer]
+      if (filter.customer_id === "other") return [{ company_id: "other-company" }]
+      return []
+    },
+    retrieveCompanyMember: async () => buyer,
+    updateCompanyMembers: async () => {},
+    updateCompanies: async data => Object.assign(company, data),
+    createCompanyMembers: async data => Object.assign(buyer, data),
+    retrieveOrderRequest: async () => order,
+    listOrderRequests: async ({ company_id }) => company_id === company.id ? [order] : [],
+    listAndCountOrderRequests: async filter => {
+      const orders = !filter.company_id || filter.company_id === company.id ? [order] : []
+      return [orders, orders.length]
+    },
+    updateOrderRequests: async data => Object.assign(order, data),
+  }
+  const modules = {
+    admission: service,
+    [Modules.LOCKING]: { execute: async (_key, task) => task() },
+    [Modules.AUTH]: { listProviderIdentities: async () => [], register: async () => ({ success: false }) },
+    [Modules.USER]: {
+      listUsers: async ({ id }) => {
+        assert.deepEqual(id, ["manager"])
+        return [{ id: "manager", email }]
+      },
+    },
+    [ContainerRegistrationKeys.PG_CONNECTION]: {
+      raw: async (_query, [companyId]) => {
+        assert.equal(companyId, company.id)
+        return { rows: [
+          { id: "a", actor_id: "manager", sender_type: "manager", text: "Hello" },
+          { id: "b", actor_id: "buyer", sender_type: "customer", text: "Thanks" },
+          { id: "c", actor_id: null, sender_type: "system", text: "Imported message" },
+        ] }
+      },
+    },
+  }
+  function req(id = "manager", actorType = "user") {
+    return {
+      auth_context: { actor_id: id, actor_type: actorType },
+      scope: { resolve: key => { assert.ok(modules[key], key); return modules[key] } },
+      params: { id: order.id }, query: {},
+    }
+  }
+  return { company, order, email, req }
+}
+
+test("a manager finds and admits an unassigned company", async () => {
+  const { company, req } = fixture()
+  company.status = "pending"
+  const request = req()
+  request.query.email = company.email
+  await listCompanies(request, { json: result => assert.equal(result.companies[0].id, company.id) })
+  assert.equal((await scopedCompany(request, company.id)).status, "pending")
+  request.body = {}
+  await assert.rejects(() => companyAction(request, company.id, "invite"), /must be approved/)
+  request.body = { status: "approved" }
+  assert.equal((await companyAction(request, company.id, "decision")).decided_by, "manager")
+  request.body = {}
+  const invite = await companyAction(request, company.id, "invite")
+  assert.equal(invite.email, company.email)
+  assert.match(invite.token, /^[a-f0-9]{64}$/)
+  request.body = { token: invite.token, password: "example-test-password" }
+  await assert.rejects(() => acceptInvitation(request), /Could not create account/)
+})
+
+test("managers share orders and history, while buyers remain scoped to their company", async () => {
+  const { company, order, email, req } = fixture()
+  const buyer = req("buyer", "customer")
+  const other = req("other", "customer")
+  for (const id of ["manager", "colleague"]) {
+    assert.equal((await listOrders(req(id), true)).count, 1)
+    assert.equal((await readOrder(req(id), true)).id, order.id)
+  }
+  await assert.rejects(() => listOrders(req("unknown"), true), /Access denied/)
+  assert.equal((await listOrders(other, false)).count, 0)
+  await assert.rejects(() => readOrder(other, false), /not found/)
+  buyer.body = { request_id: "28d53b07-59e6-41f2-b693-8e41c966cc51", items: [{ variant_id: "variant", quantity: 1 }] }
+  assert.equal((await submitOrder(buyer)).order.id, order.id)
+  assert.deepEqual(await orderMessages(req(), true), [])
+  await assert.rejects(() => recordOrderAction(req("admin"), "confirm"), /Access denied/)
+  company.status = "rejected"
+  await assert.rejects(() => recordOrderAction(req(), "confirm"), /not found/)
+  company.status = "approved"
+  assert.equal((await recordOrderAction(req(), "confirm")).confirmed_by, "manager")
+  assert.equal((await recordOrderAction(req("colleague"), "confirm")).confirmed_by, "manager")
+  assert.equal((await orderMessages(req("colleague"), true))[0].author_email, email)
+  assert.equal((await orderMessages(buyer, false))[0].author_email, undefined)
+})
+
+test("shared chat lists employee authors only for staff", async () => {
+  const { company, email, req } = fixture()
+  const staff = req("colleague")
+  staff.params.id = company.id
+  assert.deepEqual((await listChat(staff, true)).messages.map(message => message.author_email),
+    [email, undefined, undefined])
+  assert.ok((await listChat(req("buyer", "customer"), false)).messages.every(message => !message.author_email))
+})

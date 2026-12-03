@@ -15,7 +15,6 @@ export type Company = {
   callback_moscow_from: string
   callback_moscow_until: string
   status: "pending" | "approved" | "rejected"
-  manager_id: string | null
 }
 
 export type Member = {

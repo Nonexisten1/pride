@@ -22,7 +22,7 @@ const login = async (email, password, actor = "user") => {
   assert.equal(result.status, 200, "Fixture login failed")
   return result.data.token
 }
-test("company admission binds email and manager, isolates staff and consumes an invitation once", async () => {
+test("managers share admission, orders and chat while buyers are isolated by company", async () => {
   for (let attempt = 0; attempt < 40; attempt++) {
     try { if ((await call("/health")).status === 200) break } catch (error) { if (attempt === 39) throw error }
     await new Promise(resolve => setTimeout(resolve, 1000))
@@ -73,18 +73,7 @@ test("company admission binds email and manager, isolates staff and consumes an 
   assert.equal(nextPage.data.staff.length, 1)
   assert.equal(firstPage.data.count, nextPage.data.count)
   assert.notEqual(firstPage.data.staff[0].id, nextPage.data.staff[0].id)
-  const moscowDate = timestamp => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Moscow",
-    year: "numeric", month: "2-digit", day: "2-digit" }).format(timestamp)
-  const reportFrom = moscowDate(Date.now() - 86400000)
-  const reportTo = moscowDate(Date.now() + 2 * 86400000)
-  const statisticsPath = `/admin/portal/manager-statistics?from=${reportFrom}&to=${reportTo}`
-  assert.equal((await call(statisticsPath)).status, 401)
-  assert.equal((await call(statisticsPath, { token: managerB })).status, 403)
-  const before = await call(statisticsPath, { token: admin })
-  assert.equal(before.status, 200)
-  assert.equal((await call("/admin/portal/manager-statistics?from=2026-02-30&to=2026-03-05", { token: admin })).status, 400)
-  assert.equal((await call("/admin/portal/manager-statistics?from=0000-01-01&to=2026-03-05", { token: admin })).status, 400)
-  assert.equal((await call(`/admin/portal/manager-statistics?from=${reportFrom}&to=${reportFrom}`, { token: admin })).status, 400)
+  assert.equal((await call("/admin/portal/manager-statistics", { token: admin })).status, 404)
   const email = `company-${randomUUID()}@example.test`
   const date = new Date(Date.now() + 86400000)
   date.setUTCHours(7, 0, 0, 0)
@@ -106,38 +95,34 @@ test("company admission binds email and manager, isolates staff and consumes an 
   const id = listed.data.companies[0].id
   assert.ok(!("invitation_hash" in listed.data.companies[0]))
   const action = (name, token, body) => call(`/admin/portal/companies/${id}/${name}`, { method: "POST", token, body })
-  assert.equal((await action("assign", admin, { manager_id: fixtures.managers[0].user_id })).status, 200)
-  const hiddenList = await call(`/admin/portal/companies?email=${email}`, { token: managerB })
-  assert.equal(hiddenList.status, 200)
-  assert.equal(hiddenList.data.count, 0)
-  assert.equal((await call(`/admin/portal/companies/${id}`, { token: managerB })).status, 404)
-  assert.equal((await action("decision", managerB, { status: "approved" })).status, 404)
+  assert.equal((await action("assign", admin, { manager_id: fixtures.managers[0].user_id })).status, 404)
+  for (const token of [managerA, managerB, employeeToken]) {
+    const sharedList = await call(`/admin/portal/companies?email=${email}`, { token })
+    assert.equal(sharedList.status, 200)
+    assert.equal(sharedList.data.count, 1)
+    assert.equal(sharedList.data.companies[0].id, id)
+    assert.equal((await call(`/admin/portal/companies/${id}`, { token })).status, 200)
+  }
   assert.equal((await call("/admin/customers", { token: managerA })).status, 403)
   assert.equal((await call("/admin/products", { token: managerA })).status, 403)
   assert.equal((await call("/admin/invites", { token: managerA })).status, 403)
   assert.equal((await call("/admin/portal/staff", { token: managerA })).status, 403)
-  assert.equal((await action("assign", managerA, { manager_id: fixtures.managers[1].user_id })).status, 403)
   assert.equal((await action("invite", managerA, {})).status, 400)
   assert.equal((await action("decision", managerA, { status: "approved" })).status, 200)
   const rejected = await action("invite", managerA, {})
   assert.equal(rejected.status, 200)
-  assert.equal((await action("decision", managerA, { status: "rejected" })).status, 200)
+  assert.equal((await action("decision", managerB, { status: "rejected" })).status, 200)
   assert.equal((await call("/portal/invitations/accept", { method: "POST", body: { token: rejected.data.token, password: `Test-${randomUUID()}` } })).status, 400)
   assert.equal((await action("invite", managerA, {})).status, 400)
   assert.equal((await action("decision", managerA, { status: "approved" })).status, 200)
   const old = await action("invite", managerA, {})
   assert.equal(old.status, 200)
   assert.equal((await action("invite", managerA, {})).status, 409)
-  let current = await action("invite", managerA, { replace: true })
+  const current = await action("invite", managerB, { replace: true })
   assert.equal(current.status, 200)
   const accept = body => call("/portal/invitations/accept", { method: "POST", body })
   const password = "Test-only-" + randomUUID()
   assert.equal((await accept({ token: old.data.token, password })).status, 400)
-  assert.equal((await action("assign", admin, { manager_id: fixtures.managers[1].user_id })).status, 200)
-  assert.equal((await accept({ token: current.data.token, password })).status, 400, "Reassignment revokes an invitation bound to the old manager")
-  assert.equal((await action("assign", admin, { manager_id: fixtures.managers[0].user_id })).status, 200)
-  current = await action("invite", managerA, {})
-  assert.equal(current.status, 200)
   assert.equal((await accept({ token: current.data.token, password, email: "changed@example.test" })).status, 400)
   assert.equal((await call("/auth/customer/emailpass/register", { method: "POST", body: { email: `bypass-${randomUUID()}@example.test`, password } })).status, 403)
   const results = await Promise.all([accept({ token: current.data.token, password }), accept({ token: current.data.token, password })])
@@ -158,9 +143,6 @@ test("company admission binds email and manager, isolates staff and consumes an 
   assert.equal((await call("/store/products", { key: key.data.api_key.token, token: customer })).status, 200)
   assert.equal((await call("/store/carts", { method: "POST", body: {}, key: key.data.api_key.token, token: customer })).status, 403,
     "Default checkout is unavailable until the documented manager-confirmed order flow exists")
-  assert.equal((await action("assign", admin, { manager_id: fixtures.managers[1].user_id })).status, 200)
-  assert.equal((await call(`/admin/portal/companies/${id}`, { token: managerA })).status, 404)
-  assert.equal((await call(`/admin/portal/companies/${id}`, { token: managerB })).status, 200)
 
   assert.equal((await call("/portal/orders", { token: customer })).status, 200)
   assert.equal((await call("/portal/orders", { token: unapproved })).status, 403)
@@ -253,10 +235,14 @@ test("company admission binds email and manager, isolates staff and consumes an 
   assert.deepEqual(submittedChat.data.messages, [])
   assert.equal((await mark("pay", managerB)).status, 409)
   assert.equal((await mark("documents-sent", managerB)).status, 409)
-  assert.equal((await call(detail, { token: managerA })).status, 404)
+  for (const token of [managerA, managerB, employeeToken]) {
+    const list = await call("/admin/portal/orders", { token })
+    assert.equal(list.status, 200)
+    assert.ok(list.data.orders.some(item => item.id === order.data.order.id))
+    assert.equal((await call(detail, { token })).status, 200)
+  }
   assert.equal((await call(detail, { token: admin })).status, 200)
   const confirm = token => call(detail + "/confirm", { method: "POST", token })
-  assert.equal((await confirm(managerA)).status, 404)
   const additions = [{ variant_id, quantity: 1 }, { variant_id: addedVariant, quantity: 2 }]
   const propose = (token, items = additions, path = detail) => call(path + "/proposal", {
     method: "POST", token, body: { items },
@@ -264,7 +250,6 @@ test("company admission binds email and manager, isolates staff and consumes an 
   const decide = (id, decision, token = customer) => call(`/portal/orders/${id}/proposal`, {
     method: "POST", token, body: { decision },
   })
-  assert.equal((await propose(managerA)).status, 404)
   assert.equal((await propose(managerB, [{ variant_id, quantity: 0 }])).status, 400)
   const proposal = await propose(managerB)
   assert.equal(proposal.status, 200)
@@ -273,10 +258,9 @@ test("company admission binds email and manager, isolates staff and consumes an 
   assert.equal(proposal.data.order.effective_total_kopecks, 15060000)
   assert.deepEqual((await propose(managerB)).data.order.proposal, proposal.data.order.proposal)
   assert.equal((await propose(managerB, [{ variant_id, quantity: 2 }])).status, 409)
-  assert.equal((await confirm(managerB)).status, 409)
+  assert.equal((await confirm(managerA)).status, 409)
   assert.equal((await decide(order.data.order.id, "accept", unapproved)).status, 403)
   const teammateEmail = `buyer-${randomUUID()}@example.test`
-  assert.equal((await action("invite", managerA, { email: teammateEmail })).status, 404)
   const pendingEmail = `pending-${randomUUID()}@example.test`
   const pendingInvite = await action("invite", managerB, { email: pendingEmail })
   assert.equal(pendingInvite.status, 200)
@@ -320,31 +304,33 @@ test("company admission binds email and manager, isolates staff and consumes an 
   assert.equal((await propose(managerB, additions, `/admin/portal/orders/${raceId}`)).status, 200)
   const competing = await Promise.all([decide(raceId, "accept"), decide(raceId, "reject")])
   assert.deepEqual(competing.map(result => result.status).sort(), [200, 409])
-  const confirmations = await Promise.all([confirm(managerB), confirm(managerB)])
+  const confirmations = await Promise.all([confirm(managerA), confirm(employeeToken)])
+  const confirmedBy = confirmations[0].data.order.confirmed_by
+  assert.ok([fixtures.managers[0].user_id, employee.user_id].includes(confirmedBy))
   for (const result of confirmations) {
     assert.equal(result.status, 200)
     assert.equal(result.data.order.status, "confirmed")
-    assert.equal(result.data.order.confirmed_by, fixtures.managers[1].user_id)
+    assert.equal(result.data.order.confirmed_by, confirmedBy)
   }
   assert.equal(confirmations[0].data.order.confirmed_at, confirmations[1].data.order.confirmed_at)
   const customerOrder = await call(`/portal/orders/${order.data.order.id}`, { token: customer })
   assert.equal(customerOrder.data.order.status, "confirmed")
-  assert.equal((await action("assign", admin, { manager_id: fixtures.managers[0].user_id })).status, 200)
-  assert.equal((await call(detail, { token: managerB })).status, 404)
-  const reassigned = await confirm(managerA)
-  assert.equal(reassigned.status, 200)
-  assert.equal(reassigned.data.order.confirmed_by, fixtures.managers[1].user_id)
-  assert.equal(reassigned.data.order.confirmed_at, confirmations[0].data.order.confirmed_at)
+  const repeatedConfirmation = await confirm(managerB)
+  assert.equal(repeatedConfirmation.status, 200)
+  assert.equal(repeatedConfirmation.data.order.confirmed_by, confirmedBy)
+  assert.equal(repeatedConfirmation.data.order.confirmed_at, confirmations[0].data.order.confirmed_at)
   const created = await call(chatPath, { token: customer })
   assert.equal(created.status, 200)
   assert.deepEqual(created.data.messages.map(message => message.text), [
     `Заказ ${order.data.order.id}: Заказ создан`,
   ])
   assert.equal((await call(chatPath, { token: unapproved })).status, 403)
-  assert.equal((await call(detail + "/messages", { token: managerB })).status, 404)
+  const staffHistory = (await call(detail + "/messages", { token: managerB })).data.messages
+  const confirmedByEmail = confirmedBy === fixtures.managers[0].user_id ? fixtures.managers[0].email : employee.email
+  assert.equal(staffHistory[0].author_email.toLowerCase(), confirmedByEmail.toLowerCase())
+  assert.deepEqual(staffHistory.map(({ author_email, ...message }) => message), created.data.messages)
   assert.equal((await mark("ship", managerA)).status, 409)
   assert.equal((await mark("pay", admin)).status, 403)
-  assert.equal((await mark("pay", managerB)).status, 404)
   assert.equal((await mark("documents-sent", managerA)).status, 200)
   const payments = await Promise.all([mark("pay", managerA), mark("pay", managerA)])
   for (const result of payments) {
@@ -354,47 +340,24 @@ test("company admission binds email and manager, isolates staff and consumes an 
     assert.equal(result.data.order.proposal.author_id, fixtures.managers[1].user_id)
     assert.equal(result.data.order.effective_total_kopecks, 15080950)
   }
-  assert.equal((await mark("ship", managerA)).data.order.status_label, "Отправлен")
+  assert.equal((await mark("ship", employeeToken)).data.order.status_label, "Отправлен")
   assert.equal((await mark("pay", managerA)).data.order.status, "shipped")
   assert.equal((await mark("documents-sent", managerA)).status, 200)
   const messages = (await call(chatPath, { token: customer })).data.messages
   assert.deepEqual(messages.filter(message => message.kind === "status").map(message => message.status),
     ["confirmed", "paid", "shipped"])
   assert.deepEqual(messages.filter(message => message.kind === "status").map(message => message.actor_id),
-    [fixtures.managers[1].user_id, fixtures.managers[0].user_id, fixtures.managers[0].user_id])
+    [confirmedBy, fixtures.managers[0].user_id, employee.user_id])
   assert.equal(messages.filter(message => message.kind === "documents_sent").length, 1)
   assert.equal(new Set(messages.map(message => message.id)).size, 4)
-  assert.deepEqual((await call(detail + "/messages", { token: managerA })).data.messages, messages)
-  const after = await call(statisticsPath, { token: admin })
-  assert.equal(after.status, 200)
-  assert.deepEqual(after.data.period, { from: reportFrom, to: reportTo, timezone: "Europe/Moscow" })
-  const [a, b] = fixtures.managers.map(({ user_id }) => {
-    const initial = before.data.managers.find(row => row.user_id === user_id)
-    const current = after.data.managers.find(row => row.user_id === user_id)
-    assert.ok(initial && current)
-    assert.equal(current.proposal_acceptance_rate, current.paid_orders_with_proposals
-      ? current.paid_orders_with_accepted_additions / current.paid_orders_with_proposals : null)
-    return {
-      confirmed: current.confirmed_orders - initial.confirmed_orders,
-      paid: current.recorded_payments - initial.recorded_payments,
-      shipped: current.dispatched_orders - initial.dispatched_orders,
-      proposed: current.paid_orders_with_proposals - initial.paid_orders_with_proposals,
-      accepted: current.paid_orders_with_accepted_additions - initial.paid_orders_with_accepted_additions,
-      amount: BigInt(current.accepted_additions_kopecks) - BigInt(initial.accepted_additions_kopecks),
-    }
-  })
-  assert.deepEqual(a, { confirmed: 0, paid: 1, shipped: 1, proposed: 0, accepted: 0, amount: 0n })
-  assert.deepEqual(b, { confirmed: 2, paid: 1, shipped: 0, proposed: 2, accepted: 1, amount: 20950n })
-  const future = await call(`/admin/portal/manager-statistics?from=${reportTo}&to=${moscowDate(Date.now() + 3 * 86400000)}`, { token: admin })
-  assert.equal(future.status, 200)
-  assert.ok(future.data.managers.every(row => row.confirmed_orders === 0 && row.recorded_payments === 0 &&
-    row.dispatched_orders === 0 && row.paid_orders_with_proposals === 0 && row.proposal_acceptance_rate === null))
+  const staffMessages = (await call(detail + "/messages", { token: managerA })).data.messages
+  assert.deepEqual(staffMessages.map(({ author_email, ...message }) => message), messages)
   const customerChat = "/portal/chat"
   const managerChat = `/admin/portal/companies/${id}/chat`
   assert.equal((await call(customerChat)).status, 401)
   assert.equal((await call(customerChat, { token: unapproved })).status, 403)
   assert.equal((await call(managerChat, { token: admin })).status, 403)
-  assert.equal((await call(managerChat, { token: managerB })).status, 404)
+  assert.equal((await call(managerChat, { token: managerB })).status, 200)
   const post = (path, token, body) => call(path, { method: "POST", token, body })
   const question = { request_id: randomUUID(), text: "Когда удобно обсудить доставку?" }
   assert.equal((await post(customerChat, customer, { ...question, text: "   " })).status, 400)
@@ -408,13 +371,13 @@ test("company admission binds email and manager, isolates staff and consumes an 
     request_id: randomUUID(), order_id: order.data.order.id, text: "Обсудим этот заказ завтра.",
   })
   assert.equal(reply.status, 201)
+  assert.equal(reply.data.message.actor_id, fixtures.managers[0].user_id)
   const customerFiles = customerChat + "/attachments"
   const managerFiles = managerChat + "/attachments"
   const pdf = Buffer.from("%PDF-1.7\n%" + "a".repeat(18_000) + "\n%%EOF\n")
   const payload = { request_id: randomUUID(), order_id: order.data.order.id,
     filename: "Документ.pdf", content_base64: pdf.toString("base64") }
   assert.equal((await post(customerFiles, undefined, payload)).status, 401)
-  assert.equal((await post(managerFiles, managerB, payload)).status, 404)
   assert.equal((await post(managerFiles, admin, payload)).status, 403)
   assert.equal((await post(customerFiles, customer, { ...payload, filename: "../unsafe.pdf" })).status, 400)
   assert.equal((await post(customerFiles, customer, { ...payload, content_base64: "aGVsbG8=" })).status, 400)
@@ -507,26 +470,29 @@ test("company admission binds email and manager, isolates staff and consumes an 
   const page = await call(filtered + "&limit=2&offset=1", { token: customer })
   assert.deepEqual(page.data.messages, orderFeed.data.messages.slice(1, 3))
   assert.equal(page.data.has_more, true)
-  assert.equal((await action("assign", admin, { manager_id: fixtures.managers[1].user_id })).status, 200)
-  assert.equal((await post(managerChat, managerA, { ...question, request_id: randomUUID() })).status, 404)
-  const transferred = await call(managerChat, { token: managerB })
-  assert.equal(transferred.status, 200)
-  assert.deepEqual(transferred.data.messages, feed.data.messages)
-  assert.equal((await call(managerFiles + queryFile, { token: managerA })).status, 404)
-  assert.deepEqual((await call(managerFiles + queryFile, { token: managerB })).data, pdf)
-  assert.equal((await call(managerFiles + photoQuery, { token: managerA })).status, 404)
-  assert.deepEqual((await call(managerFiles + photoQuery, { token: managerB })).data, Buffer.from(jpeg, "base64"))
+  const coworkerView = await call(managerChat, { token: managerB })
+  assert.equal(coworkerView.status, 200)
+  assert.deepEqual(coworkerView.data.messages.map(({ author_email, ...message }) => message), feed.data.messages)
+  assert.ok(coworkerView.data.messages.find(message => message.id === reply.data.message.id)?.author_email)
+  for (const token of [managerA, managerB, employeeToken]) {
+    assert.deepEqual((await call(managerFiles + queryFile, { token })).data, pdf)
+    assert.deepEqual((await call(managerFiles + photoQuery, { token })).data, Buffer.from(jpeg, "base64"))
+  }
+  const continued = await post(managerChat, employeeToken, { ...question, request_id: randomUUID() })
+  assert.equal(continued.status, 201)
+  assert.equal(continued.data.message.actor_id, employee.user_id)
   const otherEmail = `chat-isolation-${randomUUID()}@example.test`
   assert.equal((await post("/portal/applications", undefined, { ...application, email: otherEmail })).status, 202)
   const otherCompany = await call(`/admin/portal/companies?email=${otherEmail}`, { token: admin })
   const otherCompanyPath = `/admin/portal/companies/${otherCompany.data.companies[0].id}`
-  assert.equal((await post(otherCompanyPath + "/assign", admin, { manager_id: fixtures.managers[0].user_id })).status, 200)
   assert.equal((await post(otherCompanyPath + "/decision", managerA, { status: "approved" })).status, 200)
   const otherInvite = await post(otherCompanyPath + "/invite", managerA, {})
   assert.equal(otherInvite.status, 200)
   const otherPassword = "Test-only-" + randomUUID()
   assert.equal((await accept({ token: otherInvite.data.token, password: otherPassword })).status, 201)
   const otherCustomer = await login(otherEmail, otherPassword, "customer")
+  assert.equal((await call(`/portal/orders/${order.data.order.id}`, { token: otherCustomer })).status, 404)
+  assert.equal((await call(chatPath, { token: otherCustomer })).status, 404)
   assert.equal((await call(customerFiles + queryFile, { token: otherCustomer })).status, 404)
   assert.equal((await call(customerFiles + screenshotQuery, { token: otherCustomer })).status, 404)
   assert.equal((await call(otherCompanyPath + "/chat/attachments" + screenshotQuery, { token: managerA })).status, 404)
@@ -576,7 +542,6 @@ test("company admission binds email and manager, isolates staff and consumes an 
     assert.deepEqual(downloaded.data, workbook)
     assert.equal((await call(customerFiles + query, { token: otherCustomer })).status, 404)
   }
-  assert.equal((await action("disable-member", managerA, { member_id: member.id })).status, 404)
   assert.equal((await action("disable-member", managerB, { member_id: member.id })).status, 200)
   assert.equal((await call("/portal/me", { token: teammate })).status, 403)
   assert.equal((await call("/portal/orders", { token: teammate })).status, 403)

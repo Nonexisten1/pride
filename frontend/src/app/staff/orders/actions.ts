@@ -38,7 +38,7 @@ export async function updateOrder(id: string, _state: { error?: string }, form: 
     if (error instanceof PortalError) {
       if (error.status === 401) redirect("/staff/login")
       if (error.status === 404) notFound()
-      if (error.status === 403) return { error: "Изменять заявку может назначенный менеджер." }
+      if (error.status === 403) return { error: "Обработать заявку может менеджер портала." }
       if (error.status === 409) return { error: "Действие недоступно для текущего состояния заявки. Обновите страницу." }
       if (error.status === 400) return { error: "Проверьте наличие цены в рублях и количество выбранных позиций." }
     }

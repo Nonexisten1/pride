@@ -47,7 +47,7 @@ export async function ChatThread({ query, company }: { query: ChatQuery; company
       {!feed ? <p role="status">Переписка временно недоступна.</p> : !feed.messages.length ? <p>На этой странице сообщений нет.</p> : <ol className="divide-y divide-[#cbd0c2]">
         {feed.messages.slice().reverse().map(message => <li key={message.id} className="py-4">
           <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-            <p className="font-semibold">{author[message.sender_type]}</p>
+            <p className="font-semibold">{message.author_email ?? author[message.sender_type]}</p>
             <time className="text-sm" dateTime={message.created_at}>{moscowDate(message.created_at)}</time>
             {!order && message.order_id && <Link prefetch={false}
               href={`${path}?${new URLSearchParams({ order_id: message.order_id })}`}>Переписка по заявке</Link>}

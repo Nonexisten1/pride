@@ -1,8 +1,8 @@
 import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { ContainerRegistrationKeys, MedusaError, ModulesSdkUtils } from "@medusajs/framework/utils"
 import { z } from "@medusajs/framework/zod"
-import { customerCompany, actor, admission, checkLock, invalid, locked, parse } from "./admission"
-import { assignedManager, orderNoticeText } from "./order-requests"
+import { customerCompany, actor, admission, checkLock, invalid, locked, parse, staffAuthorEmails } from "./admission"
+import { managerForApprovedCompany, orderNoticeText } from "./order-requests"
 
 import { isXlsx, xlsxContentType } from "./chat-xlsx"
 
@@ -30,7 +30,7 @@ const listSchema = z.object({
 async function chatParticipant(req: MedusaRequest, staff: boolean) {
   if (staff) {
     const companyId = req.params.id
-    const manager = await assignedManager(req, companyId)
+    const manager = await managerForApprovedCompany(req, companyId)
     return { company_id: companyId, actor_id: manager.user_id, sender_type: "manager" as const }
   }
   const company = await customerCompany(req)
@@ -103,8 +103,11 @@ export async function listChat(req: MedusaRequest, staff: boolean) {
     LIMIT ? OFFSET ?
   `, [participant.company_id, order_id ?? null, limit + 1, offset])
 
-  return { messages: rows.slice(0, limit).map(({ attachment_name, attachment_size, ...row }) => ({
+  const page = rows.slice(0, limit)
+  const authors = staff ? await staffAuthorEmails(req, page.filter(row => row.sender_type !== "customer").map(row => row.actor_id)) : undefined
+  return { messages: page.map(({ attachment_name, attachment_size, ...row }) => ({
     ...row, text: row.text ?? orderNoticeText(row.order_id!, row.status),
+    ...(authors && row.sender_type !== "customer" && row.actor_id && { author_email: authors.get(row.actor_id) }),
     ...attachmentMetadata(attachment_name, attachment_size),
   })), limit, offset, has_more: rows.length > limit }
 }
