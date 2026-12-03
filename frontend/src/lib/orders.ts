@@ -23,7 +23,7 @@ export type Order = {
   } | null
 }
 
-export type OrderMessage = { id: string; text: string; created_at: string }
+export type OrderMessage = { id: string; text: string; created_at: string; author_email?: string }
 
 export const minimumOrderKopecks = 15_000_000
 

@@ -69,15 +69,13 @@ test("company admission keeps the second buyer active after revoking the first",
     await submitApplication(firstBuyer, company, firstEmail)
   })
 
-  await test.step("Administrator assigns the application to the manager", async () => {
+  await test.step("The administrator can open the application without a manager assignment form", async () => {
     const admin = await browser.newPage({ baseURL })
     try {
       await signIn(admin, "/staff/login", adminEmail, adminPassword)
       await admin.getByRole("link", { name: company, exact: true }).click()
-      await expect(admin.getByText("Ожидает решения", { exact: true })).toBeVisible()
-      await admin.getByLabel("Ответственный менеджер").selectOption({ label: managerAccount.email })
-      await admin.getByRole("button", { name: "Назначить" }).click()
       await expect(admin.getByRole("button", { name: "Одобрить" })).toBeVisible()
+      await expect(admin.getByLabel("Ответственный менеджер")).toHaveCount(0)
     } finally {
       await admin.close()
     }

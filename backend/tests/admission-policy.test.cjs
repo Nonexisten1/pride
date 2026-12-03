@@ -30,11 +30,11 @@ test("invitation tokens are validated and stored as deterministic hashes rather 
   assert.equal(tokenHash(token), "ffe054fe7ae0cb6dc65c3af9b61d5209f439851db43d0ba5997337df154668eb")
   for (const invalid of ["", "token", "../private", "z".repeat(64)]) assert.throws(() => tokenHash(invalid))
 })
-test("expired, consumed, reassigned or unapproved invitations cannot admit customers", () => {
-  const company = { invitation_hash: "hash", invitation_expires_at: new Date(now + 1000), status: "approved", manager_id: "manager", customer_id: null }
+test("an approved company can admit customers without an assigned manager", () => {
+  const company = { invitation_hash: "hash", invitation_expires_at: new Date(now + 1000), status: "approved", customer_id: null }
   assert.doesNotThrow(() => validateInvitation(company, "hash", now))
   for (const change of [{ invitation_expires_at: new Date(now) }, { invitation_expires_at: null }, { customer_id: "customer" },
-    { status: "pending" }, { status: "rejected" }, { manager_id: null }, { invitation_hash: null }]) {
+    { status: "pending" }, { status: "rejected" }, { invitation_hash: null }]) {
     assert.throws(() => validateInvitation({ ...company, ...change }, "hash", now))
   }
   assert.throws(() => validateInvitation(company, "wrong", now))

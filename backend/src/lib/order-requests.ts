@@ -1,7 +1,7 @@
 import type { MedusaRequest } from "@medusajs/framework/http"
 import { ContainerRegistrationKeys, MedusaError } from "@medusajs/framework/utils"
 import { z } from "@medusajs/framework/zod"
-import { actor, admission, customerCompany, checkLock, forbidden, invalid, locked, parse, staffFor } from "./admission"
+import { actor, admission, customerCompany, checkLock, forbidden, invalid, locked, parse, staffAuthorEmails, staffFor } from "./admission"
 import { baseRubKopecks, variantPriceFields } from "./portal-catalog"
 
 const positionsSchema = z.array(z.object({
@@ -104,7 +104,7 @@ export async function submitOrder(req: MedusaRequest) {
   const items = sortedPositions(input.items)
   return locked(req.scope, `company:${company.id}`, async signal => {
     const current = await customerCompany(req)
-    if (current.id !== company.id || !current.manager_id) throw forbidden()
+    if (current.id !== company.id) throw forbidden()
     const service = admission(req.scope)
     const [existing] = await service.listOrderRequests({ company_id: company.id, request_id: input.request_id }, { take: 1 })
     if (existing) {
@@ -127,16 +127,9 @@ export async function submitOrder(req: MedusaRequest) {
 export async function listOrders(req: MedusaRequest, staff: boolean) {
   const { limit, offset } = parse(pagination, req.query)
   const service = admission(req.scope)
-  // shortcut: resolve managed companies in one query, use a joined query when this list grows.
-  let companyIds: string[] | undefined
-  if (staff) {
-    const member = await staffFor(req)
-    if (member.role === "manager") {
-      companyIds = (await service.listCompanies({ manager_id: member.user_id })).map(company => company.id)
-    }
-  } else companyIds = [(await customerCompany(req)).id]
-  if (companyIds?.length === 0) return { orders: [], count: 0, limit, offset }
-  const [orders, count] = await service.listAndCountOrderRequests(companyIds ? { company_id: companyIds } : {}, {
+  if (staff) await staffFor(req)
+  const filter = staff ? {} : { company_id: (await customerCompany(req)).id }
+  const [orders, count] = await service.listAndCountOrderRequests(filter, {
     take: limit, skip: offset, order: { created_at: "DESC", id: "DESC" },
   })
   return { orders: orders.map(orderView), count, limit, offset }
@@ -145,11 +138,8 @@ export async function listOrders(req: MedusaRequest, staff: boolean) {
 export async function readOrder(req: MedusaRequest, staff: boolean) {
   const service = admission(req.scope)
   const order = await service.retrieveOrderRequest(req.params.id)
-  if (staff) {
-    const member = await staffFor(req)
-    const company = await service.retrieveCompany(order.company_id)
-    if (member.role === "manager" && company.manager_id !== member.user_id) throw notFound()
-  } else if (order.company_id !== (await customerCompany(req)).id) throw notFound()
+  if (staff) await staffFor(req)
+  else if (order.company_id !== (await customerCompany(req)).id) throw notFound()
   return orderView(order)
 }
 
@@ -159,11 +149,11 @@ const steps = {
   ship: { before: "paid", after: "shipped", at: "shipped_at", by: "shipped_by" },
 } as const
 
-export async function assignedManager(req: MedusaRequest, companyId: string) {
+export async function managerForApprovedCompany(req: MedusaRequest, companyId: string) {
   const member = await staffFor(req)
   if (member.role !== "manager") throw forbidden()
   const company = await admission(req.scope).retrieveCompany(companyId)
-  if (company.manager_id !== member.user_id || company.status !== "approved") throw notFound()
+  if (company.status !== "approved") throw notFound()
   return member
 }
 
@@ -171,7 +161,7 @@ export async function proposeAdditions(req: MedusaRequest) {
   const service = admission(req.scope)
   const candidate = await service.retrieveOrderRequest(req.params.id)
   return locked(req.scope, `company:${candidate.company_id}`, async signal => {
-    const member = await assignedManager(req, candidate.company_id)
+    const member = await managerForApprovedCompany(req, candidate.company_id)
     const items = sortedPositions(parse(proposalSchema, req.body).items)
     const order = orderView(await service.retrieveOrderRequest(candidate.id))
     if (order.proposal) {
@@ -219,7 +209,7 @@ export async function recordOrderAction(req: MedusaRequest, action: keyof typeof
   const service = admission(req.scope)
   const candidate = await service.retrieveOrderRequest(req.params.id)
   return locked(req.scope, `company:${candidate.company_id}`, async signal => {
-    const member = await assignedManager(req, candidate.company_id)
+    const member = await managerForApprovedCompany(req, candidate.company_id)
     const order = await service.retrieveOrderRequest(candidate.id)
     checkLock(signal)
     const now = new Date()
@@ -262,5 +252,10 @@ export async function orderMessages(req: MedusaRequest, staff: boolean) {
     actor_id: order.documents_sent_by, created_at: order.documents_sent_at,
     text: orderNoticeText(order.id, null),
   }] : []
-  return [...messages, ...documents].sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime())
+  const history = [...messages, ...documents].sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime())
+  if (!staff) return history
+  const authors = await staffAuthorEmails(req, history.map(message => message.actor_id))
+  return history.map(message => ({
+    ...message, author_email: message.actor_id ? authors.get(message.actor_id) : undefined,
+  }))
 }

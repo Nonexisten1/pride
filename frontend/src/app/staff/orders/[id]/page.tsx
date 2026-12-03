@@ -19,24 +19,16 @@ export default async function StaffOrder({ params }: { params: Promise<{ id: str
   let company: Company
   let canManage: boolean
   try {
-    const [{ order: current }, history, { user }] = await Promise.all([
+    const [{ order: current }, history, employee] = await Promise.all([
       portal<{ order: Order }>(path, { token }),
       portal<{ messages: OrderMessage[] }>(path + "/messages", { token }),
-      portal<{ user: { id: string } }>("/admin/users/me", { token }),
+      portal<{ role: string }>("/admin/portal/me", { token }),
     ])
     order = current
     messages = history.messages
     const companyDetails = await portal<{ company: Company }>(`/admin/portal/companies/${order.company_id}`, { token })
     company = companyDetails.company
-    canManage = false
-    if (company.status === "approved" && company.manager_id === user.id) {
-      try {
-        await portal("/admin/portal/staff", { token })
-      } catch (error) {
-        if (!(error instanceof PortalError) || error.status !== 403) throw error
-        canManage = true
-      }
-    }
+    canManage = company.status === "approved" && employee.role === "manager"
   } catch (error) {
     if (error instanceof PortalError) {
       if (error.status === 401) redirect("/staff/login")

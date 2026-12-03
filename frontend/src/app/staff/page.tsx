@@ -41,7 +41,6 @@ export default async function Staff({ searchParams }: { searchParams: Promise<{ 
     <nav aria-label="Разделы для сотрудников" className="mb-5 flex flex-wrap gap-5">
       <a href="/staff/orders">Заказы покупателей</a>
       {administrator && <a href="/staff/team">Сотрудники продавца</a>}
-      {administrator && <a href="/staff/statistics">Статистика менеджеров</a>}
     </nav>
     <form action="/staff" className="mb-6 flex flex-wrap items-end gap-3">
       <label className="w-full sm:w-80">Email из заявки<input name="email" type="email" defaultValue={email} /></label>

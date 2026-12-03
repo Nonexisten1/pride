@@ -1,4 +1,5 @@
 export type ChatMessage = {
+  author_email?: string
   id: string
   order_id: string | null
   sender_type: "customer" | "manager" | "system"

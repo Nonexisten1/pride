@@ -34,7 +34,7 @@ function callbackHours() {
   return { timezone: "Europe/Moscow", weekdays: [1, 2, 3, 4, 5], opens: "08:00", closes: "17:00" }
 }
 function validateInvitation(company, hash, now = Date.now()) {
-  if (company.invitation_hash !== hash || company.status !== "approved" || !company.manager_id || company.customer_id || company.disabled_at ||
+  if (company.invitation_hash !== hash || company.status !== "approved" || company.customer_id || company.disabled_at ||
     !company.invitation_expires_at || new Date(company.invitation_expires_at).getTime() <= now) {
     throw new Error("Invitation is invalid or expired")
   }

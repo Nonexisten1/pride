@@ -80,7 +80,6 @@ export async function companyAction(id: string, _state: State, data: FormData): 
   const action = field(data, "operation")
   let body: object
   switch (action) {
-    case "assign": body = { manager_id: field(data, "manager_id") }; break
     case "decision": body = { status: field(data, "status") }; break
     case "invite": body = { email: email(data), replace: field(data, "replace") === "true" }; break
     case "disable-member": body = { member_id: field(data, "member_id") }; break

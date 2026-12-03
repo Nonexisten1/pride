@@ -1,13 +1,16 @@
 "use client"
 
-import { useActionState, useState } from "react"
+import { useActionState, useEffect, useState } from "react"
 import type { Company, Member } from "../../../lib/portal"
 import { companyAction } from "../../actions"
 import { Feedback } from "../../forms"
 
 const memberStatus = { invited: "Приглашён", active: "Активен", disabled: "Доступ отключён" }
 
-export function CompanyControls({ company, members, managers }: { company: Company; members: Member[]; managers: { user_id: string; email?: string }[] }) {
+export function CompanyControls({ company, members }: { company: Company; members: Member[] }) {
+  // A native POST with no-referrer has no usable Origin for Next.js Server Actions.
+  const [ready, setReady] = useState(false)
+  useEffect(() => setReady(true), [])
   const [result, submit, pending] = useActionState(companyAction.bind(null, company.id), {})
   const [email, setEmail] = useState(company.email)
   const [copyStatus, setCopyStatus] = useState("")
@@ -40,23 +43,12 @@ export function CompanyControls({ company, members, managers }: { company: Compa
 
   return <div className="grid gap-5" aria-busy={pending}>
     <Feedback {...result} />
-    {managers.length > 0 && <form action={submit} className="panel flex flex-wrap items-end gap-3" onSubmit={clearCopy}>
-      <input type="hidden" name="operation" value="assign" />
-      <label className="min-w-0 flex-1">Ответственный менеджер
-        <select name="manager_id" defaultValue={company.manager_id ?? ""} required>
-          <option value="" disabled>Выберите менеджера</option>
-          {managers.map(manager => <option key={manager.user_id} value={manager.user_id}>{manager.email ?? manager.user_id}</option>)}
-        </select>
-      </label>
-      <button disabled={pending}>Назначить</button>
-    </form>}
-    {!company.manager_id && <p className="notice">Администратор должен назначить ответственного менеджера.</p>}
-    {company.manager_id && !members.some(member => member.status !== "invited") && <form action={submit} className="panel grid gap-3" onSubmit={clearCopy}>
+    {!members.some(member => member.status !== "invited") && <form action={submit} className="panel grid gap-3" onSubmit={clearCopy}>
       <input type="hidden" name="operation" value="decision" />
       <h2>Решение по заявке</h2>
       <div className="flex flex-wrap gap-3">
-        <button name="status" value="approved" disabled={pending || company.status === "approved"}>Одобрить</button>
-        <button className="secondary" name="status" value="rejected" disabled={pending || company.status === "rejected"}>Отклонить</button>
+        <button name="status" value="approved" disabled={!ready || pending || company.status === "approved"}>Одобрить</button>
+        <button className="secondary" name="status" value="rejected" disabled={!ready || pending || company.status === "rejected"}>Отклонить</button>
       </div>
     </form>}
     {company.status === "approved" && <section className="panel grid gap-4">
@@ -64,7 +56,7 @@ export function CompanyControls({ company, members, managers }: { company: Compa
       <form action={submit} className="grid gap-3" onSubmit={clearCopy}>
         <input type="hidden" name="operation" value="invite" />
         <label>Email сотрудника<input name="email" type="email" value={email} onChange={event => setEmail(event.target.value)} maxLength={254} required /></label>
-        <button className="justify-self-start" disabled={pending || Boolean(recipient && recipient.status !== "invited")}>
+        <button className="justify-self-start" disabled={!ready || pending || Boolean(recipient && recipient.status !== "invited")}>
           {recipient?.status === "invited" ? "Выдать новое приглашение" : "Выдать приглашение"}
         </button>
       </form>
@@ -73,11 +65,11 @@ export function CompanyControls({ company, members, managers }: { company: Compa
         <input type="hidden" name="email" value={result.replaceEmail} />
         <input type="hidden" name="replace" value="true" />
         <p>Для {result.replaceEmail} уже есть действующая ссылка. После перевыпуска она перестанет работать.</p>
-        <button className="justify-self-start" disabled={pending}>Подтвердить и выдать новое приглашение</button>
+        <button className="justify-self-start" disabled={!ready || pending}>Подтвердить и выдать новое приглашение</button>
       </form>}
       {invitation && <div className="notice grid gap-2">
         <p>Для {invitation.email}, действует до {expiration} МСК.</p>
-        <button className="justify-self-start" type="button" disabled={pending} onClick={copy}>Скопировать приглашение</button>
+        <button className="justify-self-start" type="button" disabled={!ready || pending} onClick={copy}>Скопировать приглашение</button>
         {copyStatus && <p role="status">{copyStatus}</p>}
         {fallback && <label>Текст приглашения<textarea rows={4} readOnly value={fallback} /></label>}
       </div>}
@@ -93,7 +85,7 @@ export function CompanyControls({ company, members, managers }: { company: Compa
           }}>
             <input type="hidden" name="operation" value="disable-member" />
             <input type="hidden" name="member_id" value={member.id} />
-            <button className="secondary" disabled={pending}>Отключить доступ</button>
+            <button className="secondary" disabled={!ready || pending}>Отключить доступ</button>
           </form>}
         </li>)}
       </ul>}

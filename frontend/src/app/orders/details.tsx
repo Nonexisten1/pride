@@ -37,6 +37,7 @@ export function OrderDetails({ order, messages, proposalControls }: {
         {messages.length ? <ol className="divide-y divide-[#cbd0c2]">
           {messages.map(message => <li key={message.id} className="py-3">
             <time className="text-sm" dateTime={message.created_at}>{moscowDate(message.created_at)}</time>
+            {message.author_email && <p className="text-sm">{message.author_email}</p>}
             <p>{message.text}</p>
           </li>)}
         </ol> : <p>Менеджер ещё не обновлял заявку.</p>}

@@ -65,4 +65,4 @@ GitHub Actions проверяет изменения, сканирует код 
 
 - [Локальная разработка](docs/local-development.md) — настройка окружения, администратор, тестовые данные, сборка и мониторинг в Grafana.
 - [Допуск компаний](docs/tasks/client-admission/API.md) и [каталог покупателя](docs/tasks/customer-catalog/API.md).
-- [Заявки на заказ](docs/tasks/order-requests/API.md), [чат компании](docs/tasks/company-chat/API.md) и [статистика менеджеров](docs/tasks/manager-statistics/API.md).
+- [Заявки на заказ](docs/tasks/order-requests/API.md), [чат компании](docs/tasks/company-chat/API.md) и [общий доступ менеджеров](docs/tasks/manager-order-visibility/spec.md).

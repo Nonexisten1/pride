@@ -6,8 +6,8 @@ test.use({ baseURL: browserBaseURL })
 test("buyers approve an addition and see a minimum-value order move from submission to shipment", async ({ page: buyer, browser, baseURL }) => {
   test.setTimeout(90_000)
   const { approvedBuyer, secondBuyer, managers, orderLines } = readBrowserFixtures()
-  const managerAccount = managers?.[0]
-  if (!approvedBuyer || !secondBuyer || !managerAccount || orderLines?.length !== 2) {
+  const [confirmingManager, proposingManager] = managers ?? []
+  if (!approvedBuyer || !secondBuyer || !proposingManager || !confirmingManager || orderLines?.length !== 2) {
     throw new Error("Regenerate the order fixtures with bun run test:admission:setup")
   }
   const [pennyLine, otherLine] = orderLines
@@ -39,9 +39,10 @@ test("buyers approve an addition and see a minimum-value order move from submiss
 
   const manager = await browser.newPage({ baseURL })
   const colleague = await browser.newPage({ baseURL })
+  const nextManager = await browser.newPage({ baseURL })
   try {
     await test.step("The manager and the second buyer open the same order", async () => {
-      await signIn(manager, "/staff/login", managerAccount.email, managerAccount.password)
+      await signIn(manager, "/staff/login", proposingManager.email, proposingManager.password)
       await manager.getByRole("link", { name: "Заказы покупателей" }).click()
       await manager.getByRole("link", { name: `Заявка ${orderId}`, exact: true }).click()
       await signIn(colleague, "/login", secondBuyer.email, secondBuyer.password)
@@ -69,30 +70,35 @@ test("buyers approve an addition and see a minimum-value order move from submiss
       await expect(manager.getByText(/Итого 150\s000,01\s₽/)).toBeVisible()
     })
 
-    await test.step("The manager confirms, records documents and payment, and marks shipment", async () => {
-      await manager.getByRole("button", { name: "Подтвердить заявку" }).click()
-      await expect(manager.getByRole("heading", { name: "Заказ создан" })).toBeVisible()
+    await test.step("Another manager confirms, records documents and payment, and marks shipment", async () => {
+      await signIn(nextManager, "/staff/login", confirmingManager.email, confirmingManager.password)
+      await expect(nextManager).toHaveURL(/\/staff$/)
+      await nextManager.goto(`/staff/orders/${orderId}`)
+      await nextManager.getByRole("button", { name: "Подтвердить заявку" }).click()
+      await expect(nextManager.getByRole("heading", { name: "Заказ создан" })).toBeVisible()
+      await expect(nextManager.getByText(confirmingManager.email, { exact: true })).toBeVisible()
       await colleague.reload()
       await expect(colleague.getByRole("heading", { name: "Заказ создан" })).toBeVisible()
+      await expect(colleague.getByText(confirmingManager.email, { exact: true })).toHaveCount(0)
 
       const documentsNotice = `Заказ ${orderId}: менеджер отправил документы на рабочую почту`
-      await manager.getByRole("button", { name: "Отметить отправку документов" }).click()
-      await expect(manager.getByText(documentsNotice, { exact: true })).toBeVisible()
-      await expect(manager.getByRole("heading", { name: "Заказ создан" })).toBeVisible()
+      await nextManager.getByRole("button", { name: "Отметить отправку документов" }).click()
+      await expect(nextManager.getByText(documentsNotice, { exact: true })).toBeVisible()
+      await expect(nextManager.getByRole("heading", { name: "Заказ создан" })).toBeVisible()
 
-      await manager.getByRole("button", { name: "Отметить получение оплаты" }).click()
-      await expect(manager.getByRole("heading", { name: "Оплачен" })).toBeVisible()
+      await nextManager.getByRole("button", { name: "Отметить получение оплаты" }).click()
+      await expect(nextManager.getByRole("heading", { name: "Оплачен" })).toBeVisible()
       await colleague.reload()
       await expect(colleague.getByRole("heading", { name: "Оплачен" })).toBeVisible()
 
-      await manager.getByRole("button", { name: "Отметить отправку заказа" }).click()
-      await expect(manager.getByRole("heading", { name: "Отправлен" })).toBeVisible()
+      await nextManager.getByRole("button", { name: "Отметить отправку заказа" }).click()
+      await expect(nextManager.getByRole("heading", { name: "Отправлен" })).toBeVisible()
       await colleague.reload()
       await expect(colleague.getByRole("heading", { name: "Отправлен" })).toBeVisible()
       await expect(colleague.getByText(documentsNotice, { exact: true })).toBeVisible()
       await expect(colleague.getByText(`Заказ ${orderId}: Отправлен`, { exact: true })).toBeVisible()
     })
   } finally {
-    await Promise.all([manager.close(), colleague.close()])
+    await Promise.all([manager.close(), colleague.close(), nextManager.close()])
   }
 })

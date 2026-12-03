@@ -1,7 +1,7 @@
 import { notFound, redirect } from "next/navigation"
 import { portal, PortalError, session } from "../../../lib/portal"
 import type { Company, Member } from "../../../lib/portal"
-import { staffDirectory, staffEmails } from "../../../lib/staff"
+import { staffDirectory } from "../../../lib/staff"
 import { CompanyControls } from "./controls"
 
 const dates = (from: string, until: string) => `${from.slice(0, 10).split("-").reverse().join(".")}, ${from.slice(11, 16)}–${until.slice(11, 16)} МСК`
@@ -17,10 +17,8 @@ export default async function CompanyPage({ params }: { params: Promise<{ id: st
     const [{ company }, { members }, staff] = await Promise.all([
       portal<{ company: Company }>(path, { token }),
       portal<{ members: Member[] }>(path + "/members", { token }),
-      staffDirectory(token),
+      staffDirectory(token, true),
     ])
-    const managers = staff?.filter(person => person.role === "manager") ?? []
-    const emails = await staffEmails(token, managers)
     const fields = [
       ["Контакт", company.full_name], ["Должность", company.position], ["Регион", company.company_location],
       ["Телефон", company.phone], ["Email", company.email], ["Звонок", dates(company.callback_moscow_from, company.callback_moscow_until)],
@@ -36,7 +34,7 @@ export default async function CompanyPage({ params }: { params: Promise<{ id: st
       <dl className="panel mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {fields.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
       </dl>
-      <CompanyControls company={company} members={members} managers={managers.map(person => ({ ...person, email: emails.get(person.user_id) }))} />
+      <CompanyControls company={company} members={members} />
     </>
   } catch (error) {
     if (error instanceof PortalError) {
