@@ -147,7 +147,7 @@ export function OrderDraft({ storageKey, legacyKey, children, summaryAfterProduc
         {tooManyItems && <p role="status">В одной заявке может быть до {maximumOrderLines} позиций. Уберите лишние позиции.</p>}
         <p className="text-sm">Сервер рассчитает цену при отправке заявки. Менеджер проверит наличие и подтвердит заказ.</p>
         <Feedback error={result.draftId === draft.id ? result.error : undefined} />
-        <button className="justify-self-start" disabled={pending || remaining > 0 || tooManyItems}>{pending ? "Отправляем…" : "Отправить заявку"}</button>
+        <button type="submit" className="justify-self-start" disabled={pending || remaining > 0 || tooManyItems}>{pending ? "Отправляем…" : "Отправить заявку"}</button>
       </form>}
     </section>}
     {!summaryAfterProducts && children}
