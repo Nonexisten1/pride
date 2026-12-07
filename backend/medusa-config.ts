@@ -3,6 +3,7 @@ import { readEnvironment, sessionCookieOptions } from "./src/config/environment.
 
 loadEnv(process.env.NODE_ENV || "development", process.cwd())
 const env = readEnvironment(process.env)
+const fileBaseUrl = process.env.MEDUSA_FILE_BASE_URL
 
 module.exports = defineConfig({
   projectConfig: {
@@ -19,6 +20,16 @@ module.exports = defineConfig({
   },
   modules: [
     { resolve: "./src/modules/admission" },
+    ...(fileBaseUrl ? [{
+      resolve: "@medusajs/medusa/file",
+      options: {
+        providers: [{
+          resolve: "@medusajs/medusa/file-local",
+          id: "local",
+          options: { backend_url: fileBaseUrl },
+        }],
+      },
+    }] : []),
     {
       resolve: "@medusajs/medusa/locking",
       options: {
