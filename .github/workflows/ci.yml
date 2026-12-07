@@ -162,7 +162,7 @@ jobs:
         if: matrix.component == 'backend'
         run: |
           mkdir -p "$RUNNER_TEMP/lcov"
-          node --test --experimental-test-coverage \
+          node --test --experimental-test-coverage --test-coverage-include='src/**' \
             --test-reporter=spec --test-reporter-destination=stdout \
             --test-reporter=lcov --test-reporter-destination="$RUNNER_TEMP/lcov/lcov.info" \
             tests/*.test.cjs
