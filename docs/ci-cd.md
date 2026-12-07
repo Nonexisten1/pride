@@ -43,6 +43,8 @@ Clair запускается на runner с отдельным PostgreSQL и в�
 3. GitHub Environment `staging` допускает только ветку `main`. Начальные значения `STAGING_USER` и `STAGING_PATH` — `pride-deploy` и `/opt/pride-staging`. Добавьте `STAGING_HOST`, `STAGING_FRONTEND_URL`, `STAGING_BACKEND_HEALTH_URL` и секреты `STAGING_SSH_KEY`, `STAGING_KNOWN_HOSTS`. Сверьте ключ хоста через доверенный канал. SSH использует порт 22.
 4. Когда VPS и окружение готовы, задайте `STAGING_ENABLED=true` в **Settings → Secrets and variables → Actions → Variables → Repository variables**. Запустите workflow для актуального `main`. Перед миграцией он сохраняет дамп PostgreSQL в `backups/` на VPS, восстанавливает его во временную БД и сравнивает список таблиц портала. Предусмотрите место для дампа и временной копии. Для ручного отката используйте предыдущие digest и сначала проверьте совместимость с текущей схемой.
 
+Каждый релиз доставляет `uploads.compose.yaml` и подключает его к основному Compose на VPS. Для ручного пересоздания бэкенда используйте `-f compose.yaml -f uploads.compose.yaml`. Чтобы переопределить адрес новых загрузок, укажите в `staging.env` переменную `MEDUSA_FILE_BASE_URL` с публичным HTTPS-адресом, который заканчивается на `/static`.
+
 ## Grafana на staging
 
 Grafana использует текущий staging-проект Compose и действующий Caddy. Prom++ опрашивает `backend:9000/metrics` по сети Compose. Caddy публикует интерфейс Grafana и возвращает `404` для `/metrics` на публичном backend.

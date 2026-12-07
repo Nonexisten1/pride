@@ -6,7 +6,7 @@ mode=$1
 cd "$2"
 export BACKEND_IMAGE=$3 FRONTEND_IMAGE=$4
 grafana_url=${5:--}
-compose=(docker compose --env-file staging.env -f compose.yaml)
+compose=(docker compose --env-file staging.env -f compose.yaml -f uploads.compose.yaml)
 services=(backend frontend)
 monitoring=(prompp grafana node-exporter container-metrics)
 if [[ "$grafana_url" != - ]]; then
@@ -37,6 +37,7 @@ verify_backup() (
 
 case "$mode" in
   deploy)
+    mv -fT -- .uploads.compose.yaml.pending uploads.compose.yaml
     if [[ "$grafana_url" != - ]]; then
       bundle=${6:?Monitoring bundle is required}
       [[ "$bundle" =~ ^\.monitoring-[a-f0-9]{40}\.tar\.gz$ ]]
@@ -83,6 +84,12 @@ case "$mode" in
       [[ -n "$container" ]]
       [[ $(docker inspect -f '{{.State.Running}} {{.Config.Image}}' "$container") == "true ${!key}" ]]
     done
+    backend=$("${compose[@]}" ps -q backend)
+    file_url=$(docker inspect -f '{{range .Config.Env}}{{if eq (index (split . "=") 0) "MEDUSA_FILE_BASE_URL"}}{{println .}}{{end}}{{end}}' "$backend")
+    if [[ ! "$file_url" =~ ^MEDUSA_FILE_BASE_URL=https://[a-zA-Z0-9][a-zA-Z0-9.-]*(:[0-9]+)?/static$ ]]; then
+      echo 'The staging backend needs a public HTTPS MEDUSA_FILE_BASE_URL ending in /static' >&2
+      exit 1
+    fi
     if [[ "$grafana_url" != - ]]; then
       prompp=$("${compose[@]}" ps -q prompp)
       ip=$(docker inspect -f '{{with index .NetworkSettings.Networks "pride-staging_default"}}{{.IPAddress}}{{end}}' "$prompp")

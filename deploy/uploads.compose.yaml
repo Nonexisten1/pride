@@ -1,0 +1,4 @@
+services:
+  backend:
+    environment:
+      MEDUSA_FILE_BASE_URL: ${MEDUSA_FILE_BASE_URL:-https://staging-api.gukki-pride.ru/static}

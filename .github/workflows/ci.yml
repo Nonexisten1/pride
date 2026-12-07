@@ -625,6 +625,8 @@ jobs:
             exit 1
           fi
           ssh_options=(-i "$HOME/.ssh/staging" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=10)
+          scp "${ssh_options[@]}" deploy/uploads.compose.yaml \
+            "$STAGING_USER@$STAGING_HOST:$STAGING_PATH/.uploads.compose.yaml.pending"
           bundle=".monitoring-$GITHUB_SHA.tar.gz"
           if [[ -n "$STAGING_GRAFANA_URL" ]]; then
             files=$(mktemp -d)
