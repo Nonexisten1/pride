@@ -31,8 +31,6 @@ services:
   backend:
     image: ${BACKEND_IMAGE:?Set the backend image digest}
     env_file: staging.env
-    environment:
-      MEDUSA_FILE_BASE_URL: ${MEDUSA_FILE_BASE_URL:-https://staging-api.gukki-pride.ru/static}
     depends_on:
       postgres:
         condition: service_healthy

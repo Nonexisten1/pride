@@ -168,6 +168,19 @@ class PipelineTest(unittest.TestCase):
         self.assertIn("%/health}/metrics", steps["Smoke"])
         self.assertIn("staging-smoke.mjs", steps["Smoke"])
 
+    def test_staging_delivers_upload_settings_for_the_deployed_backend(self):
+        root = Path(__file__).resolve().parents[2]
+        steps = {step.get("name"): step.get("run", "") for step in self.jobs["release"]["steps"]}
+        deploy = steps["Deploy"]
+        self.assertLess(deploy.index("deploy/uploads.compose.yaml"), deploy.index("bash -s -- deploy"))
+        upload_config = yaml.safe_load((root / "deploy/uploads.compose.yaml").read_text(encoding="utf-8"))
+        backend = upload_config["services"]["backend"]
+        self.assertEqual(set(backend), {"environment"})
+        self.assertIn("MEDUSA_FILE_BASE_URL", backend["environment"])
+        staging = (root / "deploy/staging.sh").read_text(encoding="utf-8")
+        self.assertIn("-f compose.yaml -f uploads.compose.yaml", staging)
+        self.assertIn("MEDUSA_FILE_BASE_URL", staging.partition("  smoke)")[2])
+
     def test_staging_verifies_backup_before_migrating(self):
         root = Path(__file__).resolve().parents[2]
         staging = (root / "deploy/staging.sh").read_text(encoding="utf-8")
