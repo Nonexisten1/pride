@@ -18,9 +18,30 @@ type DraftContext = {
   change: (items: OrderLine[]) => void
 }
 const Context = createContext<DraftContext | null>(null)
+const maximumOrderLines = 50
 
-export function OrderDraft({ storageKey, children, summaryAfterProducts = false }: {
+function readDraft(saved: string | null): Draft | null {
+  const parsed = saved && JSON.parse(saved)
+  return typeof parsed?.id === "string" && Array.isArray(parsed.items) && parsed.items.length ? parsed : null
+}
+
+function mergeDrafts(saved: Draft | null, legacy: Draft): Draft {
+  if (!saved) return legacy
+  const items = new Map(saved.items.map(line => [line.variant_id, line]))
+  let changed = false
+  for (const line of legacy.items) {
+    const existing = items.get(line.variant_id)
+    if (existing && existing.quantity >= line.quantity) continue
+    // A duplicated tab can share the original quantities.
+    items.set(line.variant_id, existing ? { ...existing, quantity: line.quantity } : line)
+    changed = true
+  }
+  return changed ? { id: crypto.randomUUID(), items: [...items.values()] } : saved
+}
+
+export function OrderDraft({ storageKey, legacyKey, children, summaryAfterProducts = false }: {
   storageKey: string
+  legacyKey?: string
   children: ReactNode
   summaryAfterProducts?: boolean
 }) {
@@ -29,34 +50,62 @@ export function OrderDraft({ storageKey, children, summaryAfterProducts = false 
 
   useEffect(() => {
     try {
-      const saved = sessionStorage.getItem(storageKey)
-      if (saved) {
-        const parsed = JSON.parse(saved)
-        if (typeof parsed?.id === "string" && Array.isArray(parsed.items) && parsed.items.length) setDraft(parsed)
+      const saved = readDraft(localStorage.getItem(storageKey))
+      setDraft(saved)
+      if (legacyKey) {
+        const legacy = readDraft(sessionStorage.getItem(legacyKey))
+        if (legacy) {
+          const merged = mergeDrafts(saved, legacy)
+          setDraft(merged)
+          if (merged !== saved) localStorage.setItem(storageKey, JSON.stringify(merged))
+          sessionStorage.removeItem(legacyKey)
+        }
       }
     } catch {
       // Storage can be unavailable in browser privacy mode.
     }
     setReady(true)
-  }, [storageKey])
+    function sync(event: StorageEvent) {
+      if (event.storageArea !== localStorage || (event.key !== storageKey && event.key !== null)) return
+      try {
+        setDraft(readDraft(localStorage.getItem(storageKey)))
+      } catch {
+        // Keep the current draft when storage cannot be read.
+      }
+    }
+    window.addEventListener("storage", sync)
+    return () => window.removeEventListener("storage", sync)
+  }, [storageKey, legacyKey])
 
-  function save(value: Draft | null) {
+  function save(value: Draft | null, submittedId?: string) {
+    if (submittedId) {
+      try {
+        const saved = readDraft(localStorage.getItem(storageKey))
+        if (saved && saved.id !== submittedId) {
+          setDraft(saved)
+          return
+        }
+      } catch {
+        // Clear the in-memory draft if storage is unavailable.
+      }
+    }
     setDraft(value)
     try {
-      if (value) sessionStorage.setItem(storageKey, JSON.stringify(value))
-      else sessionStorage.removeItem(storageKey)
+      if (value) localStorage.setItem(storageKey, JSON.stringify(value))
+      else localStorage.removeItem(storageKey)
     } catch {
       // The current page can still submit its in-memory draft.
     }
   }
 
   const [result, submit, pending] = useActionState<Result, FormData>(async (state, data) => {
-    const outcome = await placeOrder(state, data)
-    if (outcome.orderId) save(null)
+    const outcome = await placeOrder(storageKey, state, data)
+    if (outcome.orderId) save(null, draft?.id)
     return { ...outcome, draftId: draft?.id }
   }, {})
 
   const items = draft?.items ?? []
+  const tooManyItems = items.length > maximumOrderLines
   const total = items.reduce((sum, item) => sum + item.unit_amount_kopecks * item.quantity, 0)
   const remaining = Math.max(0, minimumOrderKopecks - total)
   const change = (next: OrderLine[]) => save(next.length ? { id: crypto.randomUUID(), items: next } : null)
@@ -95,9 +144,10 @@ export function OrderDraft({ storageKey, children, summaryAfterProducts = false 
         </ul>
         <p className="font-semibold">По каталогу {rub(total)}</p>
         {remaining > 0 && <p role="status">До минимальной суммы заявки осталось {rub(remaining)}.</p>}
+        {tooManyItems && <p role="status">В одной заявке может быть до {maximumOrderLines} позиций. Уберите лишние позиции.</p>}
         <p className="text-sm">Сервер рассчитает цену при отправке заявки. Менеджер проверит наличие и подтвердит заказ.</p>
         <Feedback error={result.draftId === draft.id ? result.error : undefined} />
-        <button className="justify-self-start" disabled={pending || remaining > 0}>{pending ? "Отправляем…" : "Отправить заявку"}</button>
+        <button className="justify-self-start" disabled={pending || remaining > 0 || tooManyItems}>{pending ? "Отправляем…" : "Отправить заявку"}</button>
       </form>}
     </section>}
     {!summaryAfterProducts && children}
@@ -114,7 +164,7 @@ export function AddLine({ line, className = "secondary", label = "Добавит
   const { draft, ready, pending, change } = context
   const items = draft?.items ?? []
   const existing = items.find(item => item.variant_id === line.variant_id)
-  const limitReached = existing ? existing.quantity >= 10000 : items.length >= 50
+  const limitReached = existing ? existing.quantity >= 10000 : items.length >= maximumOrderLines
   return <button type="button" className={className} disabled={!ready || pending || limitReached}
     aria-label={`${label}: ${line.product_title} · ${line.variant_title}`}
     onClick={() => change(existing

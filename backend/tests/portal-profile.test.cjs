@@ -23,7 +23,7 @@ test("the buyer profile returns the signed-in member's email and their approved 
   const service = {
     async listCompanyMembers(filters) {
       assert.deepEqual(filters, { customer_id: "buyer", disabled_at: null })
-      return [{ company_id: company.id, email: "buyer@example.test" }]
+      return [{ id: "pcm_buyer", company_id: company.id, email: "buyer@example.test" }]
     },
     async listCompanies(filters) {
       assert.deepEqual(filters, { id: company.id, status: "approved" })
@@ -32,6 +32,7 @@ test("the buyer profile returns the signed-in member's email and their approved 
   }
   const data = await profile(getBuyer, actor, service)
   assert.equal(data.company.id, company.id)
+  assert.equal(data.member_id, "pcm_buyer")
   assert.equal(data.email, "buyer@example.test")
   await assert.rejects(() => profile(getBuyer, actor, { listCompanyMembers: async () => [] }), /Access denied/)
   await assert.rejects(() => profile(getBuyer, actor, { ...service, listCompanies: async () => [] }), /Access denied/)

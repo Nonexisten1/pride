@@ -79,6 +79,22 @@ test("public catalog skips incomplete products and lets the caller continue to t
   }
 })
 
+test("public catalog exposes the Medusa color option and safe variant images", async () => {
+  const { listPublicCatalog } = require("../src/lib/portal-catalog.ts")
+  const { req, graphRequest } = request({ ...readyProduct, variants: [{
+    ...readyProduct.variants[0],
+    options: [
+      { id: "optval_size", value: "M", option: { title: "Размер" }, metadata: { hex: "#000000" } },
+      { id: "optval_blue", value: "Синий", option: { title: "Цвет" }, metadata: { hex: "#0077AA", private: "hidden" } },
+    ],
+    images: [readyProduct.images[2], readyProduct.images[0]],
+  }] })
+  const { products: [product] } = await listPublicCatalog(req)
+  assert.ok(graphRequest().fields.includes("variants.options.option.title"))
+  assert.deepEqual(product.variants[0].color, { id: "optval_blue", label: "Синий", hex: "#0077AA" })
+  assert.deepEqual(product.variants[0].images, [{ url: "https://example.com/second.jpg", alt: null }])
+})
+
 test("the private catalog can look up one published product by handle for its card", async () => {
   const { listCatalog } = require("../src/lib/portal-catalog.ts")
   const { req, graphRequest } = request(readyProduct, { handle: "sponges", limit: "1" })

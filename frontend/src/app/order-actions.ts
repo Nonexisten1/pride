@@ -1,11 +1,12 @@
 "use server"
 
 import { notFound, redirect } from "next/navigation"
-import { portal, PortalError, session } from "../lib/portal"
+import { portal, PortalError, session, type CustomerAccount } from "../lib/portal"
 import { minimumOrderKopecks, rub } from "../lib/orders"
 import type { Order } from "../lib/orders"
+import { orderDraftKey } from "../lib/order-draft-key"
 
-export async function placeOrder(_state: { error?: string; orderId?: string }, form: FormData): Promise<{ error?: string; orderId?: string }> {
+export async function placeOrder(storageKey: string, _state: { error?: string; orderId?: string }, form: FormData): Promise<{ error?: string; orderId?: string }> {
   const token = await session("customer")
   if (!token) redirect("/login")
   const draft = form.get("draft")
@@ -19,6 +20,10 @@ export async function placeOrder(_state: { error?: string; orderId?: string }, f
   }
   if (typeof body?.request_id !== "string" || !Array.isArray(body.items)) return invalid
   try {
+    const { member_id } = await portal<CustomerAccount>("/portal/me", { token })
+    if (storageKey !== orderDraftKey(member_id)) {
+      return { error: "Вы вошли в другой аккаунт. Обновите страницу, чтобы открыть его корзину." }
+    }
     const { order } = await portal<{ order: Order }>("/portal/orders", { token, body })
     return { orderId: order.id }
   } catch (error) {

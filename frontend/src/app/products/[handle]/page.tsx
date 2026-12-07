@@ -2,8 +2,8 @@ import { notFound } from "next/navigation"
 import Link from "next/link"
 import localFont from "next/font/local"
 import { ViewTransition } from "react"
-import { portal, PortalError, session } from "../../../lib/portal"
-import { orderDraftKey } from "../../../lib/order-draft-key"
+import { portal, PortalError, session, type CustomerAccount } from "../../../lib/portal"
+import { orderDraftKeys } from "../../../lib/order-draft-key"
 import type { PublicCatalogPage } from "../../../lib/public-catalog"
 import { PrideContacts } from "../../pride-contacts"
 import { PrideSite } from "../../pride-site"
@@ -29,10 +29,15 @@ export default async function ProductPage({ params }: { params: Promise<{ handle
   if (!product) notFound()
 
   let prices: Record<string, number | null> | null = null
+  let draftKeys: ReturnType<typeof orderDraftKeys> | undefined
   if (token) {
     try {
-      const { products } = await portal<PrivateCatalogPage>(`/portal/catalog?${query}`, { token })
+      const [{ products }, account] = await Promise.all([
+        portal<PrivateCatalogPage>(`/portal/catalog?${query}`, { token }),
+        portal<CustomerAccount>("/portal/me", { token }),
+      ])
       const variants = products.find(item => item.id === product.id)?.variants ?? []
+      draftKeys = orderDraftKeys(account.member_id, token)
       prices = Object.fromEntries(variants.map(variant => [variant.id, variant.unit_amount_kopecks]))
     } catch (error) {
       if (!(error instanceof PortalError && [401, 403].includes(error.status))) throw error
@@ -51,8 +56,8 @@ export default async function ProductPage({ params }: { params: Promise<{ handle
         <Link href="/">Главная</Link>
         <ProductLink href="/products">Все товары</ProductLink>
       </nav>
-      {token && prices !== null
-        ? <OrderDraft storageKey={orderDraftKey(token)} summaryAfterProducts>{details}</OrderDraft>
+      {draftKeys
+        ? <OrderDraft key={draftKeys.storageKey} {...draftKeys} summaryAfterProducts>{details}</OrderDraft>
         : details}
     </article>
     <PrideContacts showMinimum={false} />

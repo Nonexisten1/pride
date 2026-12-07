@@ -10,7 +10,7 @@ const responses = new Map()
 const requests = []
 const window = new Window()
 const document = window.document
-const globals = { window, document, sessionStorage: window.sessionStorage, IS_REACT_ACT_ENVIRONMENT: true }
+const globals = { window, document, localStorage: window.localStorage, sessionStorage: window.sessionStorage, IS_REACT_ACT_ENVIRONMENT: true }
 const originals = Object.keys(globals).map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)])
 let root
 
@@ -35,7 +35,6 @@ mock.module("next/image", () => ({
 }))
 mock.module("../src/app/actions", () => ({ logout: mock() }))
 mock.module("../src/app/forms", () => ({ Feedback: () => null }))
-mock.module("../src/app/order-actions", () => ({ placeOrder: mock() }))
 mock.module("../src/app/home-banner", () => ({ HomeBanner: () => null }))
 mock.module("../src/app/home-map", () => ({ HomeMap: () => null }))
 
@@ -49,10 +48,11 @@ const { PrideSite } = await import("../src/app/pride-site")
 const { default: Products } = await import("../src/app/products/page")
 const { default: ProductPage } = await import("../src/app/products/[handle]/page")
 const { ProductDetails } = await import("../src/app/products/[handle]/product-details")
-const { orderDraftKey } = await import("../src/lib/order-draft-key")
+const { orderDraftKeys } = await import("../src/lib/order-draft-key")
+const { placeOrder } = await import("../src/app/order-actions")
 
 const company = { company_name: "Мастерская", company_location: "Пенза" }
-const profile = { company, email: "buyer@example.test" }
+const profile = { company, email: "buyer@example.test", member_id: "pcm_buyer" }
 const product = {
   id: "p1",
   handle: "губка",
@@ -82,6 +82,7 @@ beforeEach(() => {
     Object.defineProperty(globalThis, key, { configurable: true, writable: true, value })
   }
   window.sessionStorage.clear()
+  window.localStorage.clear()
   globalThis.fetch = mock(async (target, options) => {
     const url = new URL(target)
     const path = url.pathname + url.search
@@ -241,13 +242,14 @@ test("the product page keeps prices private and adds only approved catalog varia
 
   respond("/portal/catalog?limit=30&offset=0", { products: [], count: 0 })
   assert.match(renderToStaticMarkup(await Catalog({ searchParams: Promise.resolve({}) })), /Заявка на заказ/)
-  assert.match(orderDraftKey("buyer"), /^pride-draft:[a-f0-9]{64}$/)
-  assert.notEqual(orderDraftKey("buyer"), orderDraftKey("other"))
+  assert.match(orderDraftKeys("buyer", "token").legacyKey, /^pride-draft:[a-f0-9]{64}$/)
+  assert.equal(orderDraftKeys("buyer", "old").storageKey, orderDraftKeys("buyer", "new").storageKey)
+  assert.notEqual(orderDraftKeys("buyer", "token").storageKey, orderDraftKeys("other", "token").storageKey)
 })
 
 test("the gallery and variant selection update the image and the line added to the draft", async () => {
   root = createRoot(document.body)
-  const storageKey = orderDraftKey("buyer")
+  const { storageKey } = orderDraftKeys("buyer", "token")
   const render = (details, prices) => act(() => root.render(createElement(OrderDraft, {
     storageKey, summaryAfterProducts: true,
   }, createElement(ProductDetails, { product: details, prices }))))
@@ -266,9 +268,9 @@ test("the gallery and variant selection update the image and the line added to t
   await act(() => document.querySelector("button.pride-product-order").click())
   await act(() => document.querySelector("button.pride-product-order").click())
   assert.match(document.querySelector("#order-draft").textContent, /Губка · Белая/)
-  assert.deepEqual(JSON.parse(window.sessionStorage.getItem(storageKey)).items.map(item => [item.variant_id, item.quantity]), [["v2", 2]])
+  assert.deepEqual(JSON.parse(window.localStorage.getItem(storageKey)).items.map(item => [item.variant_id, item.quantity]), [["v2", 2]])
   await act(() => document.querySelector('button[aria-label^="Убрать"]').click())
-  assert.equal(window.sessionStorage.getItem(storageKey), null)
+  assert.equal(window.localStorage.getItem(storageKey), null)
   assert.equal(document.querySelector("#order-draft"), null)
 
   await render({ ...product, variants: product.variants.slice(0, 1), images: product.images.slice(0, 1), description: null }, null)
@@ -279,11 +281,58 @@ test("the gallery and variant selection update the image and the line added to t
 
 test("the portal draft retains its original button and prevents quantities above the limit", async () => {
   const line = { variant_id: "v1", variant_title: "Синяя", product_title: "Губка", unit_amount_kopecks: 45000, quantity: 10000 }
-  window.sessionStorage.setItem("draft", JSON.stringify({ id: "d1", items: [line] }))
+  window.sessionStorage.setItem("old-session", JSON.stringify({ id: "d1", items: [line] }))
   root = createRoot(document.body)
-  await act(() => root.render(createElement(OrderDraft, { storageKey: "draft" }, createElement(AddLine, { line }))))
+  await act(() => root.render(createElement(OrderDraft, { storageKey: "draft", legacyKey: "old-session" }, createElement(AddLine, { line }))))
   const add = document.querySelector('button[aria-label^="Добавить"]')
   assert.equal(add.className, "secondary")
   assert.equal(add.disabled, true)
+  assert.equal(window.sessionStorage.getItem("old-session"), null)
+  assert.equal(JSON.parse(window.localStorage.getItem("draft")).items[0].quantity, 10000)
   assert.equal(document.body.firstElementChild.id, "order-draft")
+})
+
+test("color swatches select the Medusa variant, its photo and its order line", async () => {
+  const details = { ...product, variants: [
+    { ...product.variants[0], color: { id: "blue", label: "Синий", hex: "#0077AA" } },
+    { ...product.variants[1], color: { id: "white", label: "Белый", hex: null }, images: [product.images[1]] },
+  ] }
+  root = createRoot(document.body)
+  await act(() => root.render(createElement(OrderDraft, { storageKey: "colors" },
+    createElement(ProductDetails, { product: details, prices: { v1: 45000, v2: 62000 } }))))
+  assert.equal(document.querySelector('[aria-label="Синий"]').getAttribute("aria-pressed"), "true")
+  await act(() => document.querySelector('[aria-label="Белый"]').click())
+  assert.equal(document.querySelector('[aria-label="Белый"]').getAttribute("aria-pressed"), "true")
+  assert.equal(document.querySelector(".pride-product-detail-photo img").alt, "Второй ракурс")
+  assert.match(document.querySelector(".pride-product-price").textContent, /620/)
+  assert.match(document.querySelector(".pride-product-specs").textContent, /WHITE.*Белый/)
+  await act(() => document.querySelector("button.pride-product-order").click())
+  assert.equal(JSON.parse(window.localStorage.getItem("colors")).items[0].variant_id, "v2")
+})
+
+test("legacy carts in different tabs retain distinct items without duplicating copied quantities", async () => {
+  const line = { variant_id: "v1", variant_title: "Синяя", product_title: "Губка", unit_amount_kopecks: 45000, quantity: 2 }
+  const other = { ...line, variant_id: "v2", variant_title: "Белая", quantity: 1 }
+  window.localStorage.setItem("draft", JSON.stringify({ id: "first-tab", items: [line] }))
+  window.sessionStorage.setItem("old-session", JSON.stringify({ id: "second-tab", items: [{ ...line, quantity: 3 }, other] }))
+  root = createRoot(document.body)
+  await act(() => root.render(createElement(OrderDraft, { storageKey: "draft", legacyKey: "old-session" })))
+  const { id, items } = JSON.parse(window.localStorage.getItem("draft"))
+  assert.notEqual(id, "first-tab")
+  assert.deepEqual(items.map(item => [item.variant_id, item.quantity]), [["v1", 3], ["v2", 1]])
+  assert.equal(window.sessionStorage.getItem("old-session"), null)
+})
+
+test("an order draft from a different buyer does not create an order after a session change", async () => {
+  const form = new FormData()
+  form.set("draft", JSON.stringify({ request_id: "draft-id", items: [{ variant_id: "v1", quantity: 1 }] }))
+  cookies.set("pride_customer", "other-session")
+  respond("/portal/me", { ...profile, member_id: "pcm_other" })
+  const { storageKey } = orderDraftKeys(profile.member_id, "old-session")
+  assert.match((await placeOrder(storageKey, {}, form)).error, /Обновите страницу/)
+  assert.deepEqual(requests, [["/portal/me", "Bearer other-session"]])
+
+  const { storageKey: currentKey } = orderDraftKeys("pcm_other", "other-session")
+  respond("/portal/orders", { order })
+  assert.deepEqual(await placeOrder(currentKey, {}, form), { orderId: order.id })
 })

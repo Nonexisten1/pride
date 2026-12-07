@@ -6,6 +6,8 @@ export type CatalogVariant = {
   sku: string
   items_per_pack: number
   items_per_box: number
+  color?: { id: string; label: string; hex: string | null }
+  images?: CatalogPhoto[]
 }
 
 export type PublicProduct = {
