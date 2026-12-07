@@ -17,9 +17,19 @@ export function ProductDetails({ product, prices }: {
 }) {
   const [photoIndex, setPhotoIndex] = useState(0)
   const [variantIndex, setVariantIndex] = useState(0)
-  const photo = product.images[photoIndex] ?? product.images[0]
   const variant = product.variants[variantIndex] ?? product.variants[0]
+  const images = variant.images?.length ? variant.images : product.images
+  const photo = images[photoIndex] ?? product.images[0]
   const price = prices?.[variant.id]
+  const colors = new Map(product.variants.map(item => [item.color?.id, item.color]))
+  const hasColors = colors.size > 1 && product.variants.some(item => item.color)
+  const selectableVariants = product.variants.flatMap((item, index) =>
+    !hasColors || item.color?.id === variant.color?.id ? [{ item, index }] : [])
+
+  function chooseVariant(index: number) {
+    setVariantIndex(index)
+    if (variant.images?.length || product.variants[index]?.images?.length) setPhotoIndex(0)
+  }
 
   return <div className={`pride-product-detail-grid${prices === null ? " pride-product-guest" : ""}`}>
     <div className="pride-product-detail-photo">
@@ -32,15 +42,15 @@ export function ProductDetails({ product, prices }: {
         {price == null ? "Недоступно для заказа" : <>{productMoney.format(price / 100)} <small>за коробку</small></>}
       </p>}
       <div className="pride-product-thumbnails" role="group" aria-label="Фотографии товара">
-        {product.images.map((image, index) => <button key={index} type="button" aria-pressed={index === photoIndex}
+        {images.map((image, index) => <button key={index} type="button" aria-pressed={index === photoIndex}
           aria-label={image.alt || `Фото ${index + 1}`} onClick={() => setPhotoIndex(index)}>
           <Image src={image.url} alt="" width={79} height={101} unoptimized />
         </button>)}
       </div>
-      {product.variants.length > 1 && <label className="pride-product-variant">
+      {selectableVariants.length > 1 && <label className="pride-product-variant">
         Исполнение
-        <select value={variantIndex} onChange={event => setVariantIndex(Number(event.target.value))}>
-          {product.variants.map(({ id, title, sku }, index) => <option key={id} value={index}>{title} · {sku}</option>)}
+        <select value={variantIndex} onChange={event => chooseVariant(Number(event.target.value))}>
+          {selectableVariants.map(({ item, index }) => <option key={item.id} value={index}>{item.title} · {item.sku}</option>)}
         </select>
       </label>}
       {prices === null ? <Link className="pride-product-order" href="/apply">Регистрация</Link>
@@ -53,11 +63,25 @@ export function ProductDetails({ product, prices }: {
         }} />}
       <p className="pride-product-minimum">*Минимальная сумма заказа от {productMoney.format(minimumOrderKopecks / 100)}</p>
       <div className="pride-product-specs">
+        {hasColors && <fieldset className="pride-product-colors">
+          <legend>Цвета:</legend>
+          <div>
+            {Array.from(colors, ([id, color]) => {
+              const label = color?.label ?? "Без цвета"
+              return <button key={id ?? ""} type="button" aria-label={label} title={label}
+                aria-pressed={variant.color?.id === id} style={color?.hex ? { backgroundColor: color.hex } : undefined}
+                onClick={() => chooseVariant(product.variants.findIndex(item => item.color?.id === id))}>
+                {color?.hex ? null : label}
+              </button>
+            })}
+          </div>
+        </fieldset>}
         {product.description && <p>{product.description}</p>}
         <dl>
           <div><dt>Количество в индивидуальной упаковке:</dt> <dd>{variant.items_per_pack} шт</dd></div>
           <div><dt>Количество в транспортной упаковке:</dt> <dd>{variant.items_per_box} шт</dd></div>
           <div><dt>Артикул:</dt> <dd>{variant.sku}</dd></div>
+          {variant.color && <div><dt>Цвет:</dt> <dd>{variant.color.label}</dd></div>}
         </dl>
       </div>
     </div>

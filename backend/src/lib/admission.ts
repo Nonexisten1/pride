@@ -65,7 +65,7 @@ export async function customerAccount(req: MedusaRequest) {
   if (!member) throw forbidden()
   const [company] = await service.listCompanies({ id: member.company_id, status: "approved" }, { take: 1 })
   if (!company) throw forbidden()
-  return { company, email: member.email }
+  return { company, email: member.email, memberId: member.id }
 }
 
 export async function customerCompany(req: MedusaRequest) {

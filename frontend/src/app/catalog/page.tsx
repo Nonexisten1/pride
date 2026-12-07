@@ -1,9 +1,9 @@
 import Image from "next/image"
 import Link from "next/link"
 import { redirect } from "next/navigation"
-import { portal, PortalError, session } from "../../lib/portal"
+import { portal, PortalError, session, type CustomerAccount } from "../../lib/portal"
 import { rub } from "../../lib/orders"
-import { orderDraftKey } from "../../lib/order-draft-key"
+import { orderDraftKeys } from "../../lib/order-draft-key"
 import { limit, pageOffset, Pagination } from "../pagination"
 import { AddLine, OrderDraft } from "./draft"
 
@@ -32,20 +32,26 @@ export default async function Catalog({ searchParams }: { searchParams: Promise<
   const { page } = await searchParams
   const offset = pageOffset(page)
   let data: { products: Product[]; count: number }
+  let account: CustomerAccount
   try {
-    data = await portal(`/portal/catalog?limit=${limit}&offset=${offset}`, { token })
+    const [catalog, profile] = await Promise.all([
+      portal<typeof data>(`/portal/catalog?limit=${limit}&offset=${offset}`, { token }),
+      portal<CustomerAccount>("/portal/me", { token }),
+    ])
+    data = catalog
+    account = profile
   } catch (error) {
     if (error instanceof PortalError && [401, 403].includes(error.status)) redirect("/login")
     throw error
   }
-  const storageKey = orderDraftKey(token)
+  const draftKeys = orderDraftKeys(account.member_id, token)
   return <>
     <div className="flex flex-wrap gap-5">
       <Link href="/account" prefetch={false}>Кабинет компании</Link>
       <Link href="/orders" prefetch={false}>Мои заявки</Link>
     </div>
     <h1 className="mt-4">Каталог</h1>
-    <OrderDraft key={storageKey} storageKey={storageKey}>
+    <OrderDraft key={draftKeys.storageKey} {...draftKeys}>
       {data.products.length === 0 && <p>{offset ? "На этой странице товаров нет." : "В каталоге пока нет опубликованных товаров."}</p>}
       <ul className="grid gap-5 md:grid-cols-2">
         {data.products.map(product => {

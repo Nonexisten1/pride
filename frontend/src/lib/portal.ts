@@ -24,7 +24,7 @@ export type Member = {
   expires_at: string | null
 }
 
-export type CustomerAccount = { company: Company; email: string }
+export type CustomerAccount = { company: Company; email: string; member_id: string }
 
 export type Invitation = { token: string; email: string; expires_at: string }
 

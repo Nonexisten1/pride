@@ -61,6 +61,8 @@ export async function listCatalog(req: MedusaRequest) {
   return { products, currency_code: "rub", count: metadata!.count, limit, offset }
 }
 
+type ProductImage = { id: string; url: string; rank: number; metadata?: Record<string, unknown> | null }
+
 type PublicCatalogSource = Pick<CatalogProduct, "id" | "title" | "handle" | "description"> & {
   categories?: {
     id: string
@@ -70,11 +72,15 @@ type PublicCatalogSource = Pick<CatalogProduct, "id" | "title" | "handle" | "des
     is_internal: boolean
     parent_category_id: string | null
   }[]
-  images: { id: string; url: string; rank: number; metadata?: Record<string, unknown> | null }[]
-  variants: (CatalogProduct["variants"][number] & { metadata?: Record<string, unknown> | null })[]
+  images: ProductImage[]
+  variants: (CatalogProduct["variants"][number] & {
+    metadata?: Record<string, unknown> | null
+    options?: { id: string; value: string; option?: { title: string } | null; metadata?: Record<string, unknown> | null }[]
+    images?: ProductImage[]
+  })[]
 }
 
-function publicImage(image: PublicCatalogSource["images"][number]) {
+function publicImage(image: ProductImage) {
   try {
     const url = new URL(image.url)
     if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) return null
@@ -85,6 +91,11 @@ function publicImage(image: PublicCatalogSource["images"][number]) {
   }
 }
 
+function publicImages(images: ProductImage[]) {
+  return [...images].sort((a, b) => a.rank - b.rank || a.id.localeCompare(b.id))
+    .map(publicImage).filter(image => image !== null)
+}
+
 function publicVariant(variant: PublicCatalogSource["variants"][number]) {
   const items = variant.metadata?.items_per_pack
   const packs = variant.metadata?.packs_per_box
@@ -93,16 +104,22 @@ function publicVariant(variant: PublicCatalogSource["variants"][number]) {
     typeof items !== "number" || !Number.isSafeInteger(items) || items < 1 ||
     typeof packs !== "number" || !Number.isSafeInteger(packs) || packs < 1 ||
     !Number.isSafeInteger(items * packs)) return null
+  const color = variant.options?.find(value => value.value.trim() &&
+    ["цвет", "color"].includes(value.option?.title.trim().toLowerCase() ?? ""))
+  const hex = color?.metadata?.hex
+  const images = publicImages(variant.images ?? [])
   return {
     id: variant.id, title: variant.title, sku,
     items_per_pack: items, packs_per_box: packs, items_per_box: items * packs,
+    ...(color && { color: { id: color.id, label: color.value.trim(),
+      hex: typeof hex === "string" && /^#[0-9a-f]{6}$/i.test(hex) ? hex : null } }),
+    ...(images.length > 0 && { images }),
   }
 }
 
 function publicProduct(product: PublicCatalogSource) {
   const { id, title, handle, description } = product
-  const images = [...product.images].sort((a, b) => a.rank - b.rank || a.id.localeCompare(b.id))
-    .map(publicImage).filter(image => image !== null)
+  const images = publicImages(product.images)
   const variants = product.variants.map(publicVariant)
   if (!title.trim() || !images.length || !variants.length || variants.some(variant => variant === null)) return null
   const categories = (product.categories ?? [])
@@ -120,6 +137,8 @@ export async function listPublicCatalog(req: MedusaRequest) {
       "categories.id", "categories.name", "categories.rank", "categories.is_active", "categories.is_internal",
       "categories.parent_category_id",
       "variants.id", "variants.title", "variants.sku", "variants.metadata",
+      "variants.options.id", "variants.options.value", "variants.options.metadata", "variants.options.option.title",
+      "variants.images.id", "variants.images.url", "variants.images.rank", "variants.images.metadata",
       ...variantPriceFields.map(field => `variants.${field}` as const)],
     filters: { status: "published", ...(handle ? { handle } : {}) },
     pagination: { skip: offset, take: limit, order: { id: "DESC" } },
