@@ -66,6 +66,59 @@ test("public catalog returns gallery and box contents without private prices or 
   })
 })
 
+const productPackaging = { items_per_pack: 1, packs_per_box: 40 }
+const setPackaging = { items_per_pack: 5, packs_per_box: 8 }
+const packagingOption = metadata => ({ id: "optval_packaging", value: "Набор", option: { title: "Фасовка" }, metadata })
+
+test("public catalog resolves packaging for each variant both in the list and by handle", async () => {
+  const { GET } = require("../src/api/portal/public-catalog/route.ts")
+  const base = readyProduct.variants[0]
+  const color = { id: "optval_color", value: "Цвет", option: { title: "Цвет" }, metadata: { items_per_pack: 99 } }
+  const product = {
+    ...readyProduct,
+    metadata: productPackaging,
+    variants: [
+      { ...base, id: "red", metadata: {}, options: [color, packagingOption({})] },
+      { ...base, id: "blue", metadata: null, options: [color] },
+      { ...base, id: "set", metadata: { private_note: "supplier" }, options: [color, packagingOption(setPackaging)] },
+      { ...base, id: "override", options: [packagingOption(setPackaging)] },
+    ],
+  }
+  for (const filters of [{}, { handle: "sponges" }]) {
+    const { req, graphRequest } = request(product, filters)
+    let body
+    await GET(req, { json: data => { body = data } })
+    assert.deepEqual(graphRequest().filters, { status: "published", ...filters })
+    for (const field of ["metadata", "variants.options.metadata", "variants.options.option.title"]) {
+      assert.ok(graphRequest().fields.includes(field), field)
+    }
+    assert.deepEqual(body.products[0].variants.map(({ id, items_per_pack, packs_per_box, items_per_box }) =>
+      [id, items_per_pack, packs_per_box, items_per_box]), [
+      ["red", 1, 40, 40], ["blue", 1, 40, 40], ["set", 5, 8, 40], ["override", 3, 40, 120],
+    ])
+  }
+})
+
+test("public catalog hides the whole product when any variant cannot resolve a valid pair", async () => {
+  const { listPublicCatalog } = require("../src/lib/portal-catalog.ts")
+  const base = readyProduct.variants[0]
+  const cases = [
+    { fallback: null, options: [] },
+    { metadata: { items_per_pack: 5 }, options: [packagingOption(setPackaging)] },
+    { metadata: { items_per_pack: null, packs_per_box: null } },
+    { options: [packagingOption({ packs_per_box: 8 })] },
+    { options: [packagingOption({ items_per_pack: "5", packs_per_box: 8 })] },
+    { fallback: { items_per_pack: 0, packs_per_box: 40 } },
+    { fallback: { items_per_pack: Number.MAX_SAFE_INTEGER + 1, packs_per_box: 1 } },
+    { fallback: { items_per_pack: Number.MAX_SAFE_INTEGER, packs_per_box: 2 } },
+  ]
+  for (const { fallback = productPackaging, metadata, options } of cases) {
+    const product = { ...readyProduct, metadata: fallback,
+      variants: [base, { ...base, id: "incomplete", metadata, options }] }
+    assert.deepEqual((await listPublicCatalog(request(product, { handle: "sponges" }).req)).products, [])
+  }
+})
+
 test("public catalog skips incomplete products and lets the caller continue to the next page", async () => {
   const { listPublicCatalog } = require("../src/lib/portal-catalog.ts")
   const variant = readyProduct.variants[0]

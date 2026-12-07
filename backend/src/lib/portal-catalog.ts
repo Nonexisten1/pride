@@ -64,6 +64,7 @@ export async function listCatalog(req: MedusaRequest) {
 type ProductImage = { id: string; url: string; rank: number; metadata?: Record<string, unknown> | null }
 
 type PublicCatalogSource = Pick<CatalogProduct, "id" | "title" | "handle" | "description"> & {
+  metadata?: Record<string, unknown> | null
   categories?: {
     id: string
     name: string
@@ -96,9 +97,14 @@ function publicImages(images: ProductImage[]) {
     .map(publicImage).filter(image => image !== null)
 }
 
-function publicVariant(variant: PublicCatalogSource["variants"][number]) {
-  const items = variant.metadata?.items_per_pack
-  const packs = variant.metadata?.packs_per_box
+function publicVariant(variant: PublicCatalogSource["variants"][number], productMetadata?: PublicCatalogSource["metadata"]) {
+  const option = variant.options?.find(value => value.option?.title === "Фасовка")
+  const packaging = [variant.metadata, option?.metadata, productMetadata].find(metadata =>
+    metadata != null &&
+    (Object.prototype.hasOwnProperty.call(metadata, "items_per_pack") ||
+      Object.prototype.hasOwnProperty.call(metadata, "packs_per_box")))
+  const items = packaging?.items_per_pack
+  const packs = packaging?.packs_per_box
   const sku = variant.sku?.trim()
   if (!sku || baseRubKopecks(variant) === null ||
     typeof items !== "number" || !Number.isSafeInteger(items) || items < 1 ||
@@ -120,7 +126,7 @@ function publicVariant(variant: PublicCatalogSource["variants"][number]) {
 function publicProduct(product: PublicCatalogSource) {
   const { id, title, handle, description } = product
   const images = publicImages(product.images)
-  const variants = product.variants.map(publicVariant)
+  const variants = product.variants.map(variant => publicVariant(variant, product.metadata))
   if (!title.trim() || !images.length || !variants.length || variants.some(variant => variant === null)) return null
   const categories = (product.categories ?? [])
     .filter(category => category.is_active && !category.is_internal && category.parent_category_id === null)
@@ -133,7 +139,7 @@ export async function listPublicCatalog(req: MedusaRequest) {
   const query = req.scope.resolve(ContainerRegistrationKeys.QUERY)
   const { data, metadata } = await query.graph({
     entity: "product",
-    fields: ["id", "title", "handle", "description", "images.id", "images.url", "images.rank", "images.metadata",
+    fields: ["id", "title", "handle", "description", "metadata", "images.id", "images.url", "images.rank", "images.metadata",
       "categories.id", "categories.name", "categories.rank", "categories.is_active", "categories.is_internal",
       "categories.parent_category_id",
       "variants.id", "variants.title", "variants.sku", "variants.metadata",
