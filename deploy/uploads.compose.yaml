@@ -2,3 +2,9 @@ services:
   backend:
     environment:
       MEDUSA_FILE_BASE_URL: ${MEDUSA_FILE_BASE_URL:-https://staging-api.gukki-pride.ru/static}
+    volumes:
+      - medusa-uploads:/app/.medusa/server/static
+
+volumes:
+  medusa-uploads:
+    name: pride-staging-medusa-uploads
