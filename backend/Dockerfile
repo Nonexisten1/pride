@@ -8,7 +8,8 @@ COPY . .
 RUN DATABASE_URL=postgres://build:build@localhost:5432/build REDIS_URL=redis://localhost:6379 \
     JWT_SECRET=build-only-jwt-key-for-medusa-config COOKIE_SECRET=build-only-cookie-key-for-medusa-config \
     STORE_CORS=http://localhost:3000 ADMIN_CORS=http://localhost:9000 \
-    AUTH_CORS=http://localhost:3000,http://localhost:9000 MEDUSA_DISABLE_TELEMETRY=true bun run build
+    AUTH_CORS=http://localhost:3000,http://localhost:9000 MEDUSA_DISABLE_TELEMETRY=true bun run build \
+    && mkdir -p .medusa/server/static
 
 FROM gcr.io/distroless/nodejs24-debian13:nonroot
 ENV NODE_ENV=production MEDUSA_DISABLE_TELEMETRY=true

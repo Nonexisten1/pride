@@ -175,11 +175,14 @@ class PipelineTest(unittest.TestCase):
         self.assertLess(deploy.index("deploy/uploads.compose.yaml"), deploy.index("bash -s -- deploy"))
         upload_config = yaml.safe_load((root / "deploy/uploads.compose.yaml").read_text(encoding="utf-8"))
         backend = upload_config["services"]["backend"]
-        self.assertEqual(set(backend), {"environment"})
+        self.assertEqual(set(backend), {"environment", "volumes"})
         self.assertIn("MEDUSA_FILE_BASE_URL", backend["environment"])
+        self.assertIn("medusa-uploads:/app/.medusa/server/static", backend["volumes"])
+        self.assertEqual(upload_config["volumes"]["medusa-uploads"]["name"], "pride-staging-medusa-uploads")
         staging = (root / "deploy/staging.sh").read_text(encoding="utf-8")
         self.assertIn("-f compose.yaml -f uploads.compose.yaml", staging)
         self.assertIn("MEDUSA_FILE_BASE_URL", staging.partition("  smoke)")[2])
+        self.assertIn("upload_volume", staging.partition("  smoke)")[2])
 
     def test_staging_verifies_backup_before_migrating(self):
         root = Path(__file__).resolve().parents[2]

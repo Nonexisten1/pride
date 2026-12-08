@@ -9,6 +9,8 @@ grafana_url=${5:--}
 compose=(docker compose --env-file staging.env -f compose.yaml -f uploads.compose.yaml)
 services=(backend frontend)
 monitoring=(prompp grafana node-exporter container-metrics)
+upload_dir=/app/.medusa/server/static
+upload_volume=pride-staging-medusa-uploads
 if [[ "$grafana_url" != - ]]; then
   [[ "$grafana_url" =~ ^https://[a-zA-Z0-9][a-zA-Z0-9.-]*/?$ ]]
   export GRAFANA_ROOT_URL="${grafana_url%/}/"
@@ -33,6 +35,44 @@ verify_backup() (
   restored=$(pg_command psql -X -v ON_ERROR_STOP=1 -At -d "$restore_db" -c "$inventory")
   [[ "$restored" == "$expected" ]] || { echo "Restored portal tables differ from staging" >&2; exit 1; }
   echo "Verified PostgreSQL backup restore before migration."
+)
+
+mounted_upload_volume() {
+  docker inspect -f '{{range .Mounts}}{{if eq .Destination "/app/.medusa/server/static"}}{{.Name}}{{end}}{{end}}' "$1"
+}
+
+replace_backend() (
+  local previous volume running helper transfer
+  previous=$("${compose[@]}" ps -aq backend)
+  if [[ -n "$previous" ]]; then
+    volume=$(mounted_upload_volume "$previous")
+    if [[ "$volume" != "$upload_volume" ]]; then
+      running=$(docker inspect -f '{{.State.Running}}' "$previous")
+      helper=$("${compose[@]}" run -d --no-deps backend -e 'setInterval(() => {}, 60000)')
+      transfer=
+      trap '
+        if [[ "$running" == true ]] && docker inspect "$previous" >/dev/null 2>&1; then
+          docker start "$previous" >/dev/null || echo "Could not restart the previous backend" >&2
+        fi
+        docker rm -f "$helper" >/dev/null || echo "Could not remove the upload transfer container" >&2
+        if [[ -n "$transfer" ]]; then
+          rm -f -- "$transfer/uploads.tar" "$transfer/copy.error"
+          rmdir -- "$transfer"
+        fi
+      ' EXIT
+      transfer=$(mktemp -d)
+      if [[ "$running" == true ]]; then
+        docker stop "$previous" >/dev/null
+      fi
+      if docker cp -a "$previous:$upload_dir/." - > "$transfer/uploads.tar" 2> "$transfer/copy.error"; then
+        docker cp -a - "$helper:$upload_dir/" < "$transfer/uploads.tar"
+      elif ! grep -Fq "Could not find the file $upload_dir" "$transfer/copy.error"; then
+        cat "$transfer/copy.error" >&2
+        exit 1
+      fi
+    fi
+  fi
+  "${compose[@]}" up -d --wait --wait-timeout 120 backend frontend
 )
 
 case "$mode" in
@@ -68,7 +108,7 @@ case "$mode" in
     mv -- "$backup.partial" "$backup"
     verify_backup "$backup"
     "${compose[@]}" run --rm backend /app/node_modules/@medusajs/cli/cli.js db:migrate
-    "${compose[@]}" up -d --wait --wait-timeout 120 backend frontend
+    replace_backend
     if [[ "$grafana_url" != - ]]; then
       backend_pid=$(docker inspect -f '{{.State.Pid}}' "$("${compose[@]}" ps -q backend)")
       postgres_pid=$(docker inspect -f '{{.State.Pid}}' "$("${compose[@]}" ps -q postgres)")
@@ -85,6 +125,10 @@ case "$mode" in
       [[ $(docker inspect -f '{{.State.Running}} {{.Config.Image}}' "$container") == "true ${!key}" ]]
     done
     backend=$("${compose[@]}" ps -q backend)
+    if [[ $(mounted_upload_volume "$backend") != "$upload_volume" ]]; then
+      echo 'The staging backend needs a persistent volume for Medusa uploads' >&2
+      exit 1
+    fi
     file_url=$(docker inspect -f '{{range .Config.Env}}{{if eq (index (split . "=") 0) "MEDUSA_FILE_BASE_URL"}}{{println .}}{{end}}{{end}}' "$backend")
     if [[ ! "$file_url" =~ ^MEDUSA_FILE_BASE_URL=https://[a-zA-Z0-9][a-zA-Z0-9.-]*(:[0-9]+)?/static$ ]]; then
       echo 'The staging backend needs a public HTTPS MEDUSA_FILE_BASE_URL ending in /static' >&2
