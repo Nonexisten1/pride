@@ -15,20 +15,25 @@ export function ProductDetails({ product, prices }: {
   product: PublicProduct
   prices: Record<string, number | null> | null
 }) {
-  const [photoIndex, setPhotoIndex] = useState(0)
+  const [selectedPhotoIndex, setSelectedPhotoIndex] = useState<number | null>(null)
   const [variantIndex, setVariantIndex] = useState(0)
   const variant = product.variants[variantIndex] ?? product.variants[0]
   const images = variant.images?.length ? variant.images : product.images
-  const photo = images[photoIndex] ?? product.images[0]
   const price = prices?.[variant.id]
   const colors = new Map(product.variants.map(item => [item.color?.id, item.color]))
   const hasColors = colors.size > 1 && product.variants.some(item => item.color)
+  const otherColorImages = hasColors ? new Set(product.variants
+    .filter(item => item.color?.id !== variant.color?.id)
+    .flatMap(item => (item.images ?? []).map(image => image.url))) : new Set<string>()
+  const colorPhotoIndex = variant.images?.findIndex(image => !otherColorImages.has(image.url)) ?? -1
+  const photoIndex = selectedPhotoIndex ?? Math.max(0, colorPhotoIndex)
+  const photo = images[photoIndex] ?? images[0]
   const selectableVariants = product.variants.flatMap((item, index) =>
     !hasColors || item.color?.id === variant.color?.id ? [{ item, index }] : [])
 
   function chooseVariant(index: number) {
     setVariantIndex(index)
-    if (variant.images?.length || product.variants[index]?.images?.length) setPhotoIndex(0)
+    setSelectedPhotoIndex(null)
   }
 
   return <div className={`pride-product-detail-grid${prices === null ? " pride-product-guest" : ""}`}>
@@ -43,7 +48,7 @@ export function ProductDetails({ product, prices }: {
       </p>}
       <div className="pride-product-thumbnails" role="group" aria-label="Фотографии товара">
         {images.map((image, index) => <button key={index} type="button" aria-pressed={index === photoIndex}
-          aria-label={image.alt || `Фото ${index + 1}`} onClick={() => setPhotoIndex(index)}>
+          aria-label={image.alt || `Фото ${index + 1}`} onClick={() => setSelectedPhotoIndex(index)}>
           <Image src={image.url} alt="" width={79} height={101} unoptimized />
         </button>)}
       </div>

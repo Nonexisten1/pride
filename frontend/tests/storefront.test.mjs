@@ -292,22 +292,48 @@ test("the portal draft retains its original button and prevents quantities above
   assert.equal(document.body.firstElementChild.id, "order-draft")
 })
 
-test("color swatches select the Medusa variant, its photo and its order line", async () => {
+test("color swatches open the first photo specific to the color and select its order line", async () => {
+  const blue = { url: "https://example.test/blue.png", alt: "Синяя губка" }
+  const blueSide = { url: "https://example.test/blue-side.png", alt: "Синяя губка сбоку" }
+  const white = { url: "https://example.test/white.png", alt: "Белая губка" }
+  const common = product.images[0]
   const details = { ...product, variants: [
-    { ...product.variants[0], color: { id: "blue", label: "Синий", hex: "#0077AA" } },
-    { ...product.variants[1], color: { id: "white", label: "Белый", hex: null }, images: [product.images[1]] },
+    { ...product.variants[0], color: { id: "blue", label: "Синий", hex: "#0077AA" }, images: [common, blue, blueSide] },
+    { ...product.variants[1], color: { id: "white", label: "Белый", hex: null }, images: [common, white] },
+    { ...product.variants[0], id: "v3", color: { id: "red", label: "Красный", hex: null } },
   ] }
   root = createRoot(document.body)
   await act(() => root.render(createElement(OrderDraft, { storageKey: "colors" },
     createElement(ProductDetails, { product: details, prices: { v1: 45000, v2: 62000 } }))))
+
+  const click = label => act(() => document.querySelector(`button[aria-label="${label}"]`).click())
+  const expectPhoto = url => {
+    assert.equal(document.querySelector(".pride-product-detail-photo img").getAttribute("src"), url)
+    const active = document.querySelectorAll('.pride-product-thumbnails [aria-pressed="true"] img')
+    assert.deepEqual([...active].map(img => img.getAttribute("src")), [url])
+  }
   assert.equal(document.querySelector('[aria-label="Синий"]').getAttribute("aria-pressed"), "true")
-  await act(() => document.querySelector('[aria-label="Белый"]').click())
+  expectPhoto(blue.url)
+  assert.deepEqual([...document.querySelectorAll(".pride-product-thumbnails img")].map(img => img.getAttribute("src")),
+    [common.url, blue.url, blueSide.url])
+  await click("Синяя губка сбоку")
+  expectPhoto(blueSide.url)
+  await click("Белый")
   assert.equal(document.querySelector('[aria-label="Белый"]').getAttribute("aria-pressed"), "true")
-  assert.equal(document.querySelector(".pride-product-detail-photo img").alt, "Второй ракурс")
+  expectPhoto(white.url)
   assert.match(document.querySelector(".pride-product-price").textContent, /620/)
   assert.match(document.querySelector(".pride-product-specs").textContent, /WHITE.*Белый/)
   await act(() => document.querySelector("button.pride-product-order").click())
   assert.equal(JSON.parse(window.localStorage.getItem("colors")).items[0].variant_id, "v2")
+
+  await click("Красный")
+  expectPhoto(common.url)
+  await click("Второй ракурс")
+  expectPhoto(product.images[1].url)
+  await click("Синий")
+  expectPhoto(blue.url)
+  await click("Фото 1")
+  expectPhoto(common.url)
 })
 
 test("legacy carts in different tabs retain distinct items without duplicating copied quantities", async () => {
