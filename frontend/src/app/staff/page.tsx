@@ -38,7 +38,7 @@ export default async function Staff({ searchParams }: { searchParams: Promise<{ 
   return <>
     <div className="flex flex-wrap items-start justify-between gap-3">
       <h1>{companiesView ? "Реестр компаний" : "Заявки компаний"}</h1>
-      <form action={logout.bind(null, "user")}><button className="secondary">Выйти</button></form>
+      <form action={logout.bind(null, "user")}><button type="submit" className="secondary">Выйти</button></form>
     </div>
     <nav aria-label="Разделы для сотрудников" className="mb-5 flex flex-wrap gap-5">
       <a href={companiesView ? "/staff" : "/staff?view=companies"}>{companiesView ? "Все заявки" : "Реестр компаний"}</a>
@@ -49,7 +49,7 @@ export default async function Staff({ searchParams }: { searchParams: Promise<{ 
     <form action="/staff" className="mb-6 flex flex-wrap items-end gap-3">
       {companiesView && <input type="hidden" name="view" value="companies" />}
       <label className="w-full sm:w-80">Email<input name="email" type="email" defaultValue={email} /></label>
-      <button>Найти</button>
+      <button type="submit">Найти</button>
       {email && <a className="py-2" href={companiesView ? "/staff?view=companies" : "/staff"}>Сбросить</a>}
     </form>
     {invalid ? <p role="alert">Проверьте email.</p> : result.rows.length === 0 ? <p>{companiesView ? "На этой странице компаний нет." : "На этой странице заявок нет."}</p> :

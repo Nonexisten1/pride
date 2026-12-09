@@ -82,7 +82,7 @@ export function ApplicationForm() {
     </fieldset>
     <Feedback {...result} />
     {result.registered && <a href="/forgot-password">Сбросить пароль</a>}
-    <button className="justify-self-start" disabled={pending || !timezone}>{pending ? "Отправляем…" : "Отправить заявку"}</button>
+    <button type="submit" className="justify-self-start" disabled={pending || !timezone}>{pending ? "Отправляем…" : "Отправить заявку"}</button>
   </form>
 }
 

@@ -33,7 +33,7 @@ export function ReviewForm({ application, companyName }: { application: Applicat
     <form action={submit} onSubmit={() => { setCopied(false); setCopyFailed(false) }}>
       <input type="hidden" name="operation" value="invite" />
       {result.replace && <input type="hidden" name="replace" value="true" />}
-      <button disabled={pending}>{result.replace ? "Подтвердить перевыпуск приглашения" : "Выдать приглашение"}</button>
+      <button type="submit" disabled={pending}>{result.replace ? "Подтвердить перевыпуск приглашения" : "Выдать приглашение"}</button>
     </form>
     {link && <>
       <p>Действует до {new Intl.DateTimeFormat("ru-RU", { dateStyle: "short", timeStyle: "short", timeZone: "Europe/Moscow" }).format(new Date(invitation!.expires_at))} МСК.</p>
@@ -83,11 +83,11 @@ export function ReviewForm({ application, companyName }: { application: Applicat
       <label><input type="checkbox" name="checked_details" checked={checkedDetails} onChange={event => setCheckedDetails(event.target.checked)} /> Проверил данные анкеты</label>
       <label><input type="checkbox" name="checked_company" checked={checkedCompany} onChange={event => setCheckedCompany(event.target.checked)} /> Проверил ИНН и убедился, что клиент представляет эту компанию</label>
       <Feedback {...result} />
-      <button className="justify-self-start" disabled={!search || checking || !choice || !checkedDetails || !checkedCompany || pending}>Принять заявку</button>
+      <button type="submit" className="justify-self-start" disabled={!search || checking || !choice || !checkedDetails || !checkedCompany || pending}>Принять заявку</button>
     </form>
     <form action={submit}>
       <input type="hidden" name="operation" value="rejected" />
-      <button className="secondary" disabled={pending}>Отклонить заявку</button>
+      <button type="submit" className="secondary" disabled={pending}>Отклонить заявку</button>
     </form>
   </section>
 }
