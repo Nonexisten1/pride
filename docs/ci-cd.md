@@ -17,6 +17,12 @@ CodeQL, SCA, Trivy и Clair блокируют выпуск при High или C
 
 ## Подключение сканеров
 
+Оба distroless-образа временно получают пакет `libc6` из Debian Security:
+сборка требует версию не ниже `2.41-12+deb13u6` (исправление
+`CVE-2026-136270`). В образ копируются файлы пакета и его метаданные,
+но не `apt`. Когда distroless выпустит образ с исправлением, обновите
+базовый digest и уберите этап `libc-security` из обоих Dockerfile.
+
 До 1 января 2027, 00:00 UTC, Trivy исключает из блокировки `CVE-2026-107494` и `CVE-2026-124709` только для пакета `libssl3t64` версии `3.5.9-1~deb13u1` в текущих образах Debian 13 amd64. Находки сохраняются в JSON рядом с остальными результатами. После этой даты проверьте статус исправления в Debian, пересоберите оба образа и прогоните CI. Удалите исключение, когда свежие образы пройдут проверку. [Исключение Trivy](../.github/ci/trivyignore.yaml) · [Статус пакета Debian](https://security-tracker.debian.org/tracker/source-package/openssl)
 
 CodeQL использует встроенный токен GitHub Actions с правом `security-events: write` только в задаче SAST. Анализ выполняется и для PR из форков. Результаты доступны в **Security → Code scanning**. Для этого workflow используется расширенная конфигурация CodeQL. Если включена настройка **Default setup**, переключите её на **Advanced**. Для ветки `main` правило **Require code scanning results** требует CodeQL с порогом **High or higher** для security alerts и **None** для остальных alerts. [Настройка CodeQL](https://docs.github.com/en/code-security/how-tos/find-and-fix-code-vulnerabilities/configure-code-scanning/configuring-advanced-setup-for-code-scanning) · [Правило слияния](https://docs.github.com/en/code-security/how-tos/find-and-fix-code-vulnerabilities/manage-your-configuration/set-merge-protection)
