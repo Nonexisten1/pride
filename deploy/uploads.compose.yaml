@@ -1,5 +1,8 @@
 services:
   backend:
+    env_file:
+      - path: .smtp.env
+        required: false
     environment:
       MEDUSA_FILE_BASE_URL: ${MEDUSA_FILE_BASE_URL:-https://staging-api.gukki-pride.ru/static}
     volumes:

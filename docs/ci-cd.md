@@ -17,7 +17,16 @@ CodeQL, SCA, Trivy и Clair блокируют выпуск при High или C
 
 ## Подключение сканеров
 
-До 1 января 2027, 00:00 UTC, Trivy исключает из блокировки `CVE-2026-107494` и `CVE-2026-124709` только для пакета `libssl3t64` версии `3.5.9-1~deb13u1` в текущих образах Debian 13 amd64. Находки сохраняются в JSON рядом с остальными результатами. После этой даты проверьте статус исправления в Debian, пересоберите оба образа и прогоните CI. Удалите исключение, когда свежие образы пройдут проверку. [Исключение Trivy](../.github/ci/trivyignore.yaml) · [Статус пакета Debian](https://security-tracker.debian.org/tracker/source-package/openssl)
+Оба distroless-образа временно получают пакет `libc6` из Debian Security:
+сборка требует версию не ниже `2.41-12+deb13u6` (исправление
+`CVE-2026-136270`). В образ копируются файлы пакета и его метаданные,
+но не `apt`. Когда distroless выпустит образ с исправлением, обновите
+базовый digest и уберите этап `libc-security` из обоих Dockerfile.
+
+Временные исключения Trivy для `CVE-2026-107494` и `CVE-2026-124709`
+удалены: оба distroless-образа содержат `libssl3t64` версии
+`3.5.10-1~deb13u1` с исправлением из [DSA-6682-1](https://www.debian.org/security/2026/dsa-6682).
+Trivy блокирует находки уровня `HIGH` и `CRITICAL` без этих исключений.
 
 CodeQL использует встроенный токен GitHub Actions с правом `security-events: write` только в задаче SAST. Анализ выполняется и для PR из форков. Результаты доступны в **Security → Code scanning**. Для этого workflow используется расширенная конфигурация CodeQL. Если включена настройка **Default setup**, переключите её на **Advanced**. Для ветки `main` правило **Require code scanning results** требует CodeQL с порогом **High or higher** для security alerts и **None** для остальных alerts. [Настройка CodeQL](https://docs.github.com/en/code-security/how-tos/find-and-fix-code-vulnerabilities/configure-code-scanning/configuring-advanced-setup-for-code-scanning) · [Правило слияния](https://docs.github.com/en/code-security/how-tos/find-and-fix-code-vulnerabilities/manage-your-configuration/set-merge-protection)
 
@@ -80,3 +89,50 @@ Grafana сохраняет настройки в томе `grafana-data`. Prom++
 ## Локальная проверка workflow
 
 Из корня запустите `actionlint .github/workflows/ci.yml` и `python .github/ci/test_pipeline.py` с установленным PyYAML. Сборки можно проверить командами `docker build backend` и `docker build frontend`. В CI оба образа передаются между задачами как OCI-архивы.
+
+## Почта восстановления на staging
+
+В GitHub Environment `staging` задайте переменную `SMTP_USER` (полный адрес
+Gmail) и секрет `SMTP_PASSWORD` (пароль приложения Google без пробелов).
+Job выкладки передаёт их по SSH в закрытый файл `.smtp.env` на VPS. Compose
+читает этот файл только для бекенда. Для этой конфигурации нужен Compose v2.24
+или новее. GitHub Actions не использует Gmail в проверках PR: интеграционные
+тесты отправляют письма в локальный тестовый ящик Mailpit.
+
+После выкладки запросите восстановление для выделенного тестового клиента
+или менеджера. Проверьте письмо, переход по HTTPS и вход с новым паролем.
+Отдельно проверьте ручной сброс из резервной записи администратора. Обычный
+smoke пароли не меняет и писем не отправляет. Если оба параметра SMTP убраны
+из Environment, следующая выкладка отключит отправку на staging.
+
+## Локальные проверки перед PR
+
+Обновите `origin/main` командой `git fetch origin`. Запускайте проверку из
+чистого checkout точного коммита, который отправите в PR. Для связанного
+`git worktree` выполните в PowerShell:
+
+```powershell
+$gitCommonDir = git rev-parse --path-format=absolute --git-common-dir
+$runner = Join-Path (Split-Path -Parent $gitCommonDir) '.github/ci/run-local-pr.ps1'
+& $runner
+```
+
+Из отдельного клона вызовите тот же скрипт по абсолютному пути из основной
+рабочей папки. Нужны настроенный локальный runner, `act`, Node.js 24,
+Bun 1.4.4 и Python. Runner запускает `act` с `--rm`. Не открывайте и не
+обновляйте PR, если он завершился с ошибкой или недоступен. Если изменили
+коммит, запустите проверку снова.
+
+## Предварительный анализ SonarCloud
+
+Если на рабочей машине настроены SonarScanner и `.tools/sonar-local/run.ps1`,
+запустите проверку исходников из PowerShell 7 перед отправкой коммита:
+
+```powershell
+pwsh -NoProfile -File .\.tools\sonar-local\run.ps1 -Mode candidate -Ref '<коммит>'
+```
+
+Скрипт загружает отчёт в отдельный проект `nonexisten1_pride-local-checks`,
+не меняя анализ `main` и PR. Токен этого проекта настраивается один раз через
+`-ConfigureToken` и хранится вне репозитория в зашифрованном виде. Проверка
+не заменяет `run-local-pr.ps1` и Quality Gate в GitHub Actions.

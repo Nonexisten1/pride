@@ -38,6 +38,8 @@ export default async function setup({ container }: ExecArgs) {
     await service.createStaffMembers({ user_id: manager.user_id, role: "manager" })
     managers.push(manager)
   }
+  const recoveryAdmin = await createEmployee("recovery-admin")
+  await service.createStaffMembers({ user_id: recoveryAdmin.user_id, role: "administrator" })
   const unassignedStaff = await createEmployee("unassigned")
   const { email, password } = await createCustomer("unapproved")
   const unapproved = { email, password }
@@ -78,6 +80,6 @@ export default async function setup({ container }: ExecArgs) {
   } })
   const orderLines = orderProducts.map(({ title }) => `${title} · ${variantTitle}`)
   await writeFile(process.env.ADMISSION_FIXTURE_PATH ?? "../.tools/admission-fixtures.json",
-    JSON.stringify({ managers, unapproved, unassignedStaff, approvedBuyer, secondBuyer, orderLines }), { mode: 0o600 })
+    JSON.stringify({ managers, recoveryAdmin, unapproved, unassignedStaff, approvedBuyer, secondBuyer, orderLines }), { mode: 0o600 })
   console.log("Synthetic admission fixtures prepared; credentials saved privately")
 }
