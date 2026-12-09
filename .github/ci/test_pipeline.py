@@ -185,6 +185,12 @@ class PipelineTest(unittest.TestCase):
         self.assertIn("MEDUSA_FILE_BASE_URL", staging.partition("  smoke)")[2])
         self.assertIn("upload_volume", staging.partition("  smoke)")[2])
 
+    def test_integration_uses_a_trusted_starttls_test_inbox(self):
+        steps = {step.get("name"): step for step in self.jobs["integration"]["steps"]}
+        self.assertIn("--smtp-require-starttls", steps["Start test SMTP inbox"]["run"])
+        self.assertEqual(steps["Run backend integration tests"]["env"]["NODE_EXTRA_CA_CERTS"],
+                         "${{ runner.temp }}/mailpit-tls/cert.pem")
+
     def test_only_staging_deploy_receives_the_gmail_secret(self):
         root = Path(__file__).resolve().parents[2]
         steps = self.jobs["release"]["steps"]

@@ -40,6 +40,21 @@ and follow the framework's discovery conventions.
 
 ## Commit and pull request guidelines
 
+Write PR titles and descriptions in Russian and commit messages in English.
+
+Before opening or updating a PR, including a draft, run the primary checkout's
+`run-local-pr.ps1` from a clean checkout of the exact PR commit. Use the command
+under [Local PR checks](docs/ci-cd.md#локальные-проверки-перед-pr). The runner
+invokes `act` with `--rm`. If the commit changes, rerun it before pushing. If
+the runner fails or is unavailable, report the blocker and do not open or
+update the PR. A direct run of lint and tests does not replace this check.
+
+For source changes, also run the separate SonarCloud preflight if the local
+script and encrypted token are configured. Analyze the exact commit in the
+separate local-checks project, never the main project or the live PR analysis.
+Fix findings in new code before pushing. If preflight is unavailable, say so;
+it does not replace the required GitHub Actions Quality Gate.
+
 There is no Git history here from which to infer commit conventions. When
 version control is initialized, use concise, imperative commit subjects,
 for example, `Add initial project setup`. Keep each commit focused.

@@ -59,6 +59,8 @@ test("account and login pages expose the correct password flows", async () => {
   assert.match(await html(StaffLogin, { searchParams: Promise.resolve({ password: "changed" }) }), /Пароль обновлён/)
   assert.match(await html(StaffLogin, {}), /href="\/forgot-password\?role=staff"/)
   assert.match(await html(ClientPassword), /name="current_password"/)
+  assert.match(await html(ClientPassword), /<button type="submit"/)
+  assert.match(await html(ForgotPassword, { searchParams: Promise.resolve({}) }), /<button type="submit"/)
   assert.match(await html(StaffPassword), /name="confirmation"/)
   session.mockResolvedValueOnce(undefined)
   await assert.rejects(() => ClientPassword(), /redirect \/login/)
@@ -79,6 +81,7 @@ test("reset form reads the fragment without posting it in the URL", async () => 
     await act(async () => root.render(createElement(ResetPassword)))
     assert.equal(window.document.querySelector('[name="token"]').value, "header.payload.signature")
     assert.equal(window.document.querySelector('[name="actor"]').value, "customer")
+    assert.equal(window.document.querySelector("form button").getAttribute("type"), "submit")
     await act(async () => root.unmount())
     window.location.hash = ""
     const invalid = createRoot(window.document.body)

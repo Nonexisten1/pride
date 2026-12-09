@@ -329,7 +329,14 @@ jobs:
           CI_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
         run: bash .github/ci/migration-upgrade.sh
       - name: Start test SMTP inbox
-        run: docker run -d --name ci-mailpit -p 127.0.0.1:1025:1025 -p 127.0.0.1:8025:8025 axllent/mailpit:v1.30.0
+        run: |
+          tls="$RUNNER_TEMP/mailpit-tls"
+          mkdir -m 700 "$tls"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=127.0.0.1' \
+            -addext 'subjectAltName=IP:127.0.0.1' -keyout "$tls/key.pem" -out "$tls/cert.pem"
+          docker run -d --name ci-mailpit -p 127.0.0.1:1025:1025 -p 127.0.0.1:8025:8025 \
+            --mount "type=bind,src=$tls,dst=/tls,readonly" axllent/mailpit:v1.30.0 \
+            --smtp-tls-cert /tls/cert.pem --smtp-tls-key /tls/key.pem --smtp-require-starttls
       - name: Run backend integration tests
         working-directory: backend
         env:
@@ -337,6 +344,7 @@ jobs:
           PASSWORD_RESET_ORIGIN: http://127.0.0.1:3000
           SMTP_HOST: 127.0.0.1
           SMTP_PORT: '1025'
+          NODE_EXTRA_CA_CERTS: ${{ runner.temp }}/mailpit-tls/cert.pem
           MAIL_TEST_API: http://127.0.0.1:8025
         run: |
           bun run dev > "$RUNNER_TEMP/medusa.log" 2>&1 &

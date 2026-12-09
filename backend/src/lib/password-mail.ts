@@ -26,8 +26,6 @@ export function passwordMailConfig(env: NodeJS.ProcessEnv) {
     transport: {
       host: SMTP_HOST,
       port: Number(env.SMTP_PORT ?? "587"),
-      requireTLS: !local,
-      ignoreTLS: local,
       connectionTimeout: 5000,
       socketTimeout: 10000,
       ...(local ? {} : { auth: { user: SMTP_USER!, pass: SMTP_PASSWORD! } }),
@@ -64,7 +62,7 @@ export async function sendPasswordMail(container: MedusaContainer, { email, acto
   const link = new URL("/reset-password", config.origin)
   link.hash = new URLSearchParams({ token, actor }).toString()
   try {
-    await createTransport(config.transport).sendMail({
+    await createTransport({ ...config.transport, requireTLS: true }).sendMail({
       from: config.from, to: email, subject: "Восстановление пароля Pride",
       text: `Чтобы установить новый пароль, откройте ссылку в течение 15 минут:\n${link.href}\n\nЕсли вы не запрашивали сброс, проигнорируйте письмо.`,
     })

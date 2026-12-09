@@ -127,10 +127,10 @@ test("SMTP requires TLS and credentials outside the local test inbox", () => {
   assert.equal(passwordMailConfig({}), null)
   assert.throws(() => passwordMailConfig({ SMTP_HOST: "smtp.test", PASSWORD_RESET_ORIGIN: "http://example.test" }))
   const config = passwordMailConfig({ SMTP_HOST: "smtp.test", PASSWORD_RESET_ORIGIN: "https://example.test", SMTP_USER: "test@example.test", SMTP_PASSWORD: "unit-only" })
-  assert.equal(config.transport.requireTLS, true)
   assert.equal(config.transport.port, 587)
   const dev = passwordMailConfig({ SMTP_HOST: "127.0.0.1", SMTP_PORT: "1025", PASSWORD_RESET_ORIGIN: "http://127.0.0.1:3000" })
   assert.equal(dev.transport.port, 1025)
+  assert.equal(dev.transport.ignoreTLS, undefined)
   assert.equal(dev.transport.auth, undefined)
 })
 

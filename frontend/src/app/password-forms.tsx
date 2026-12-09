@@ -19,7 +19,7 @@ export function ChangePasswordForm({ role }: { role: Role }) {
     <label>Текущий пароль<input name="current_password" type="password" autoComplete="current-password" maxLength={128} required /></label>
     <NewPasswordFields />
     <Feedback {...result} />
-    <button disabled={pending}>{pending ? "Сохраняем…" : "Сменить пароль"}</button>
+    <button type="submit" disabled={pending}>{pending ? "Сохраняем…" : "Сменить пароль"}</button>
   </form>
 }
 
@@ -28,7 +28,7 @@ export function RequestPasswordForm({ role }: { role: Role }) {
   return <form action={submit} className="panel grid gap-5">
     <label>Email для входа<input name="email" type="email" autoComplete="username" maxLength={254} required /></label>
     <Feedback {...result} />
-    <button disabled={pending}>{pending ? "Отправляем…" : "Запросить ссылку"}</button>
+    <button type="submit" disabled={pending}>{pending ? "Отправляем…" : "Запросить ссылку"}</button>
   </form>
 }
 
@@ -45,6 +45,6 @@ export function ResetPasswordForm() {
     <input type="hidden" name="actor" value={role} />
     <NewPasswordFields />
     <Feedback {...result} />
-    <button disabled={pending}>{pending ? "Сохраняем…" : "Установить новый пароль"}</button>
+    <button type="submit" disabled={pending}>{pending ? "Сохраняем…" : "Установить новый пароль"}</button>
   </form>
 }

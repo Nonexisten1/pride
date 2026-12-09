@@ -95,3 +95,35 @@ Job выкладки передаёт их по SSH в закрытый файл
 Отдельно проверьте ручной сброс из резервной записи администратора. Обычный
 smoke пароли не меняет и писем не отправляет. Если оба параметра SMTP убраны
 из Environment, следующая выкладка отключит отправку на staging.
+
+## Локальные проверки перед PR
+
+Обновите `origin/main` командой `git fetch origin`. Запускайте проверку из
+чистого checkout точного коммита, который отправите в PR. Для связанного
+`git worktree` выполните в PowerShell:
+
+```powershell
+$gitCommonDir = git rev-parse --path-format=absolute --git-common-dir
+$runner = Join-Path (Split-Path -Parent $gitCommonDir) '.github/ci/run-local-pr.ps1'
+& $runner
+```
+
+Из отдельного клона вызовите тот же скрипт по абсолютному пути из основной
+рабочей папки. Нужны настроенный локальный runner, `act`, Node.js 24,
+Bun 1.4.4 и Python. Runner запускает `act` с `--rm`. Не открывайте и не
+обновляйте PR, если он завершился с ошибкой или недоступен. Если изменили
+коммит, запустите проверку снова.
+
+## Предварительный анализ SonarCloud
+
+Если на рабочей машине настроены SonarScanner и `.tools/sonar-local/run.ps1`,
+запустите проверку исходников из PowerShell 7 перед отправкой коммита:
+
+```powershell
+pwsh -NoProfile -File .\.tools\sonar-local\run.ps1 -Mode candidate -Ref '<коммит>'
+```
+
+Скрипт загружает отчёт в отдельный проект `nonexisten1_pride-local-checks`,
+не меняя анализ `main` и PR. Токен этого проекта настраивается один раз через
+`-ConfigureToken` и хранится вне репозитория в зашифрованном виде. Проверка
+не заменяет `run-local-pr.ps1` и Quality Gate в GitHub Actions.
