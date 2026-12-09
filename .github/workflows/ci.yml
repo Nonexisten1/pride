@@ -171,7 +171,7 @@ jobs:
         run: |
           bun test --isolate --coverage --coverage-reporter=lcov --coverage-dir="$RUNNER_TEMP/lcov" \
             tests/portal-url.test.mjs tests/portal-attachment.test.mjs tests/home-map.test.mjs \
-            tests/pride-catalog-navigation.test.mjs tests/staff-invitations.test.mjs tests/storefront.test.mjs
+            tests/pride-catalog-navigation.test.mjs tests/staff-invitations.test.mjs tests/storefront.test.mjs tests/passwords.test.mjs
       - name: Make LCOV source paths relative to the repository
         working-directory: .
         env:
@@ -328,10 +328,16 @@ jobs:
         env:
           CI_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
         run: bash .github/ci/migration-upgrade.sh
+      - name: Start test SMTP inbox
+        run: docker run -d --name ci-mailpit -p 127.0.0.1:1025:1025 -p 127.0.0.1:8025:8025 axllent/mailpit:v1.30.0
       - name: Run backend integration tests
         working-directory: backend
         env:
           ADMISSION_FIXTURE_PATH: ${{ runner.temp }}/admission-fixtures.json
+          PASSWORD_RESET_ORIGIN: http://127.0.0.1:3000
+          SMTP_HOST: 127.0.0.1
+          SMTP_PORT: '1025'
+          MAIL_TEST_API: http://127.0.0.1:8025
         run: |
           bun run dev > "$RUNNER_TEMP/medusa.log" 2>&1 &
           server_pid=$!
@@ -618,6 +624,8 @@ jobs:
       - name: Deploy
         env:
           GH_TOKEN: ${{ github.token }}
+          SMTP_USER: ${{ vars.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
         run: |
           current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
           if [[ "$current" != "$GITHUB_SHA" ]]; then
@@ -625,6 +633,18 @@ jobs:
             exit 1
           fi
           ssh_options=(-i "$HOME/.ssh/staging" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=10)
+          if [[ -n "$SMTP_USER" || -n "$SMTP_PASSWORD" ]]; then
+            [[ "$SMTP_USER" =~ ^[a-zA-Z0-9._%+-]+@gmail\.com$ && "$SMTP_PASSWORD" =~ ^[a-zA-Z0-9]{16}$ ]] || {
+              echo 'Set SMTP_USER and SMTP_PASSWORD in the staging environment.' >&2
+              exit 1
+            }
+            [[ "$STAGING_FRONTEND_URL" =~ ^https://[a-zA-Z0-9.-]+/?$ ]]
+          fi
+          if [[ -n "$SMTP_USER" ]]; then
+            printf 'SMTP_HOST=smtp.gmail.com\nSMTP_PORT=587\nSMTP_USER=%s\nSMTP_PASSWORD=%s\nPASSWORD_RESET_ORIGIN=%s\n' \
+              "$SMTP_USER" "$SMTP_PASSWORD" "${STAGING_FRONTEND_URL%/}"
+          fi | ssh "${ssh_options[@]}" "$STAGING_USER@$STAGING_HOST" \
+            "umask 077; cd '$STAGING_PATH' && tmp=\$(mktemp .smtp.env.XXXXXX) && { cat > \"\$tmp\" && mv -fT -- \"\$tmp\" .smtp.env || { rm -f -- \"\$tmp\"; exit 1; }; }"
           scp "${ssh_options[@]}" deploy/uploads.compose.yaml \
             "$STAGING_USER@$STAGING_HOST:$STAGING_PATH/.uploads.compose.yaml.pending"
           bundle=".monitoring-$GITHUB_SHA.tar.gz"

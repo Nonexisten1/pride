@@ -175,7 +175,8 @@ class PipelineTest(unittest.TestCase):
         self.assertLess(deploy.index("deploy/uploads.compose.yaml"), deploy.index("bash -s -- deploy"))
         upload_config = yaml.safe_load((root / "deploy/uploads.compose.yaml").read_text(encoding="utf-8"))
         backend = upload_config["services"]["backend"]
-        self.assertEqual(set(backend), {"environment", "volumes"})
+        self.assertIn("environment", backend)
+        self.assertIn("volumes", backend)
         self.assertIn("MEDUSA_FILE_BASE_URL", backend["environment"])
         self.assertIn("medusa-uploads:/app/.medusa/server/static", backend["volumes"])
         self.assertEqual(upload_config["volumes"]["medusa-uploads"]["name"], "pride-staging-medusa-uploads")
@@ -183,6 +184,21 @@ class PipelineTest(unittest.TestCase):
         self.assertIn("-f compose.yaml -f uploads.compose.yaml", staging)
         self.assertIn("MEDUSA_FILE_BASE_URL", staging.partition("  smoke)")[2])
         self.assertIn("upload_volume", staging.partition("  smoke)")[2])
+
+    def test_only_staging_deploy_receives_the_gmail_secret(self):
+        root = Path(__file__).resolve().parents[2]
+        steps = self.jobs["release"]["steps"]
+        deploy = next(step for step in steps if step.get("name") == "Deploy")
+        self.assertEqual(deploy["env"]["SMTP_USER"], "${{ vars.SMTP_USER }}")
+        self.assertEqual(deploy["env"]["SMTP_PASSWORD"], "${{ secrets.SMTP_PASSWORD }}")
+        for name, job in self.jobs.items():
+            if name != "release":
+                self.assertNotIn("secrets.SMTP_PASSWORD", str(job))
+        self.assertIn('fi | ssh', deploy["run"])
+        self.assertNotIn("secrets.SMTP_PASSWORD", deploy["run"])
+        config = yaml.safe_load((root / "deploy/uploads.compose.yaml").read_text(encoding="utf-8"))
+        self.assertEqual(set(config["services"]), {"backend"})
+        self.assertEqual(config["services"]["backend"]["env_file"], [{"path": ".smtp.env", "required": False}])
 
     def test_staging_verifies_backup_before_migrating(self):
         root = Path(__file__).resolve().parents[2]

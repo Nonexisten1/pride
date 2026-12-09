@@ -39,6 +39,7 @@ export default async function Staff({ searchParams }: { searchParams: Promise<{ 
       <form action={logout.bind(null, "user")}><button className="secondary">Выйти</button></form>
     </div>
     <nav aria-label="Разделы для сотрудников" className="mb-5 flex flex-wrap gap-5">
+      <a href="/staff/password">Сменить пароль</a>
       <a href="/staff/orders">Заказы покупателей</a>
       {administrator && <a href="/staff/team">Сотрудники продавца</a>}
     </nav>

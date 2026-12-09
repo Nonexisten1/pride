@@ -160,3 +160,32 @@ test("administrator copies a manager invitation and the recipient activates thei
     await managerContext.close()
   }
 })
+
+test("a buyer changes their password and the previous browser session expires", async ({ browser, baseURL, page }) => {
+  const account = readBrowserFixtures().secondBuyer
+  const nextPassword = `Change-${randomUUID()}`
+  const other = await browser.newPage({ baseURL })
+  async function change(current, password) {
+    await page.getByLabel("Текущий пароль").fill(current)
+    await page.getByLabel("Новый пароль").fill(password)
+    await page.getByLabel("Повторите пароль").fill(password)
+    await page.getByRole("button", { name: "Сменить пароль" }).click()
+  }
+  try {
+    await signIn(other, "/login", account.email, account.password)
+    await signIn(page, "/login", account.email, account.password)
+    await page.getByRole("link", { name: "Сменить пароль" }).click()
+    await change("incorrect", nextPassword)
+    await expect(page.locator("form").getByRole("alert")).toHaveText("Текущий пароль не подходит.")
+    await change(account.password, nextPassword)
+    await expect(page.getByRole("status")).toContainText("Пароль обновлён")
+    await other.goto("/account")
+    await expect(other).toHaveURL(/\/login$/)
+    await signIn(page, "/login", account.email, nextPassword)
+    await page.getByRole("link", { name: "Сменить пароль" }).click()
+    await change(nextPassword, account.password)
+    await expect(page.getByRole("status")).toContainText("Пароль обновлён")
+  } finally {
+    await other.close()
+  }
+})

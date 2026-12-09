@@ -5,11 +5,11 @@ const { resolve } = require("node:path")
 const { randomUUID } = require("node:crypto")
 const { crc32 } = require("node:zlib")
 const base = process.env.ADMISSION_TEST_URL ?? "http://127.0.0.1:9000"
-const call = async (path, { token, body, method = "GET", key } = {}) => {
+const call = async (path, { token, body, method = "GET", key, cookie } = {}) => {
   const response = await fetch(base + path, {
     method, signal: AbortSignal.timeout(20000), redirect: "error",
     headers: { ...(token ? { authorization: `Bearer ${token}` } : {}),
-      ...(body ? { "content-type": "application/json" } : {}), ...(key ? { "x-publishable-api-key": key } : {}) },
+      ...(cookie ? { cookie } : {}), ...(body ? { "content-type": "application/json" } : {}), ...(key ? { "x-publishable-api-key": key } : {}) },
     ...(body ? { body: JSON.stringify(body) } : {}),
   })
   const contentType = response.headers.get("content-type") ?? ""
@@ -597,4 +597,83 @@ test("staff invitations preserve a live link until replacement, revoke it, and a
   assert.equal((await call("/admin/portal/companies", { token: employee })).status, 200)
   assert.equal((await manage("issue")).data.status, "manager")
   await login(email, password)
+})
+
+test("password changes and both reset paths revoke old bearer and cookie sessions", { skip: !process.env.MAIL_TEST_API }, async () => {
+  const fixtures = JSON.parse(readFileSync(resolve(process.env.ADMISSION_FIXTURE_PATH), "utf8"))
+  const post = (path, body, token) => call(path, { method: "POST", body, token })
+  const primary = await login(process.env.SMOKE_ADMIN_EMAIL, process.env.SMOKE_ADMIN_PASSWORD)
+  const signInCookie = async token => {
+    const response = await post("/auth/session", undefined, token)
+    assert.equal(response.status, 200)
+    return response.headers.get("set-cookie").split(";")[0]
+  }
+  const assertRevoked = async (path, token, cookie) => {
+    assert.equal((await call(path, { token })).status, 401)
+    assert.equal((await call(path, { cookie })).status, 401)
+    assert.equal((await post("/auth/token/refresh", undefined, token)).status, 401)
+    assert.equal((await post("/auth/session", undefined, token)).status, 401)
+  }
+  const request = (actor, email) => post("/portal/password/request", { actor, email })
+  const staffPath = "/admin/portal/me"
+  const clientPath = "/portal/me"
+  const readInbox = async () => {
+    const response = await fetch(`${process.env.MAIL_TEST_API}/api/v1/messages`, { signal: AbortSignal.timeout(3000) })
+    assert.ok(response.ok)
+    return (await response.json()).messages ?? []
+  }
+  const sentTo = (messages, email) => messages.find(message => message.To.some(to => to.Address === email))
+  const getMailToken = async email => {
+    for (let attempt = 0; attempt < 30; attempt++) {
+      const message = sentTo(await readInbox(), email)
+      if (message) {
+        const response = await fetch(`${process.env.MAIL_TEST_API}/api/v1/message/${message.ID}`, { signal: AbortSignal.timeout(3000) })
+        const { Text } = await response.json()
+        const [, fragment] = Text.match(/http:\/\/127\.0\.0\.1:3000\/reset-password#([^\s]+)/) ?? []
+        assert.ok(fragment, "Reset message contains a link to Pride")
+        return new URLSearchParams(fragment).get("token")
+      }
+      await new Promise(resolve => setTimeout(resolve, 300))
+    }
+    assert.fail("No password email arrived")
+  }
+  const emailResetCases = [[fixtures.approvedBuyer, "customer", clientPath], [fixtures.managers[0], "user", staffPath]]
+  const admin = fixtures.recoveryAdmin
+  for (const [account, actor, path] of [...emailResetCases, [admin, "user", staffPath]]) {
+    const original = await login(account.email, account.password, actor)
+    const cookie = await signInCookie(original)
+    assert.equal((await post("/auth/token/refresh", undefined, original)).status, 200)
+    assert.equal((await call(path, { cookie })).status, 200)
+    const change = actor === "user" ? "/admin/portal/password/change" : "/portal/password/change"
+    const password = `Change-${randomUUID()}`
+    for (const current_password of ["incorrect", account.password]) {
+      const response = await post(change, { current_password, password, confirmation: password }, original)
+      assert.equal(response.status, current_password === account.password ? 204 : 400)
+    }
+    await assertRevoked(path, original, cookie)
+    assert.equal((await post(`/auth/${actor}/emailpass`, { email: account.email, password: account.password })).status, 401)
+    const active = await login(account.email, password, actor)
+    assert.equal((await call(path, { token: active })).status, 200)
+    const currentCookie = await signInCookie(active)
+    let token
+    if (account === admin) {
+      assert.equal((await request("user", account.email)).status, 202)
+      assert.equal((await post("/auth/user/emailpass/reset-password", { identifier: account.email })).status, 403)
+      const issued = await post(`/admin/users/${account.user_id}/reset-password`, {}, primary)
+      assert.equal(issued.status, 200)
+      token = issued.data.token
+    } else {
+      assert.equal((await request(actor, account.email)).status, 202)
+      token = await getMailToken(account.email)
+    }
+    const updated = `Reset-${randomUUID()}`
+    assert.equal((await post(`/auth/${actor}/emailpass/update`, { password: updated }, token)).status, 200)
+    assert.equal((await post(`/auth/${actor}/emailpass/update`, { password: updated }, token)).status, 401)
+    await assertRevoked(path, active, currentCookie)
+    assert.equal((await call(path, { token: await login(account.email, updated, actor) })).status, 200)
+  }
+  assert.equal((await request("user", "unknown@example.test")).status, 202)
+  assert.equal((await request("customer", fixtures.unapproved.email)).status, 202)
+  assert.equal(sentTo(await readInbox(), admin.email), undefined)
+  assert.equal((await call(staffPath, { token: primary })).status, 200)
 })

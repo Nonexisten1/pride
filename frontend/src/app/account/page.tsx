@@ -37,6 +37,7 @@ export default async function Account() {
     <nav aria-label="Разделы кабинета компании" className="mb-7 flex flex-wrap gap-5">
       <Link href="/catalog" prefetch={false}>Открыть каталог</Link>
       <Link href="/orders" prefetch={false}>Мои заявки</Link>
+      <Link href="/account/password" prefetch={false}>Сменить пароль</Link>
       <Link href="/chat" prefetch={false}>Переписка компании</Link>
     </nav>
     <section className="panel mb-8" aria-labelledby="account-details">
