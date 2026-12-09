@@ -43,16 +43,8 @@ export function CompanyControls({ company, members }: { company: Company; member
 
   return <div className="grid gap-5" aria-busy={pending}>
     <Feedback {...result} />
-    {!members.some(member => member.status !== "invited") && <form action={submit} className="panel grid gap-3" onSubmit={clearCopy}>
-      <input type="hidden" name="operation" value="decision" />
-      <h2>Решение по заявке</h2>
-      <div className="flex flex-wrap gap-3">
-        <button type="submit" name="status" value="approved" disabled={!ready || pending || company.status === "approved"}>Одобрить</button>
-        <button type="submit" className="secondary" name="status" value="rejected" disabled={!ready || pending || company.status === "rejected"}>Отклонить</button>
-      </div>
-    </form>}
     {company.status === "approved" && <section className="panel grid gap-4">
-      <h2>Приглашение покупателя</h2>
+      <h2>Приглашение дополнительного закупщика</h2>
       <form action={submit} className="grid gap-3" onSubmit={clearCopy}>
         <input type="hidden" name="operation" value="invite" />
         <label>Email сотрудника<input name="email" type="email" value={email} onChange={event => setEmail(event.target.value)} maxLength={254} required /></label>

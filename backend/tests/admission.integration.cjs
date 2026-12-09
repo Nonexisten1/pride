@@ -2,8 +2,13 @@ const { test } = require("node:test")
 const assert = require("node:assert/strict")
 const { readFileSync } = require("node:fs")
 const { resolve } = require("node:path")
-const { randomUUID } = require("node:crypto")
+const { randomInt, randomUUID } = require("node:crypto")
 const { crc32 } = require("node:zlib")
+const testInn = () => {
+  const prefix = String(randomInt(100000000, 1000000000))
+  const weights = [2, 4, 10, 3, 5, 9, 4, 6, 8]
+  return prefix + (weights.reduce((sum, weight, i) => sum + weight * Number(prefix[i]), 0) % 11 % 10)
+}
 const base = process.env.ADMISSION_TEST_URL ?? "http://127.0.0.1:9000"
 const call = async (path, { token, body, method = "GET", key, cookie } = {}) => {
   const response = await fetch(base + path, {
@@ -81,45 +86,78 @@ test("managers share admission, orders and chat while buyers are isolated by com
   const from = date.toISOString().slice(0, 10) + "T10:00:00+03:00"
   const until = date.toISOString().slice(0, 10) + "T11:00:00+03:00"
   const application = { full_name: "Тестовый Контакт Клиента", phone: "+79990000001", company_name: "Тестовая организация",
-    position: "Закупщик", company_location: "Москва", email, callback_from: from, callback_until: until, callback_timezone: "Europe/Moscow" }
+    position: "Закупщик", company_location: "Москва", inn: testInn(), email, callback_from: from, callback_until: until, callback_timezone: "Europe/Moscow" }
   assert.equal((await call("/portal/applications", { method: "POST", body: { ...application, email: "bad" } })).status, 400)
   for (let i = 0; i < 2; i++) {
     const submitted = await call("/portal/applications", { method: "POST", body: application })
     assert.equal(submitted.status, 202)
     assert.deepEqual(submitted.data, { accepted: true })
   }
-  assert.equal((await call("/admin/portal/companies")).status, 401)
-  const listed = await call(`/admin/portal/companies?email=${email}`, { token: admin })
+  assert.equal((await call("/admin/portal/applications")).status, 401)
+  assert.equal((await call("/portal/company-suggestion", { method: "POST", body: { inn: "123" } })).status, 400)
+  assert.equal((await call("/portal/applications", { method: "POST", body: { ...application, inn: "0000000000" } })).status, 400)
+  if (process.env.DADATA_API_KEY === "") {
+    for (const inn of [application.inn, "500100732259"]) {
+      const suggestion = await call("/portal/company-suggestion", { method: "POST", body: { inn } })
+      assert.equal(suggestion.status, 200)
+      assert.deepEqual(suggestion.data, { name: null })
+    }
+  }
+  const listFor = (address, token = admin) => call(`/admin/portal/applications?email=${encodeURIComponent(address)}`, { token })
+  const listed = await listFor(email)
   assert.equal(listed.status, 200)
   assert.equal(listed.data.count, 1)
-  const id = listed.data.companies[0].id
-  assert.ok(!("invitation_hash" in listed.data.companies[0]))
-  const action = (name, token, body) => call(`/admin/portal/companies/${id}/${name}`, { method: "POST", token, body })
-  assert.equal((await action("assign", admin, { manager_id: fixtures.managers[0].user_id })).status, 404)
+  const rejectedApplicationPath = `/admin/portal/applications/${listed.data.applications[0].id}`
+  const applicationAction = (path, name, token, body) => call(`${path}/${name}`, { method: "POST", token, body })
   for (const token of [managerA, managerB, employeeToken]) {
-    const sharedList = await call(`/admin/portal/companies?email=${email}`, { token })
-    assert.equal(sharedList.status, 200)
-    assert.equal(sharedList.data.count, 1)
-    assert.equal(sharedList.data.companies[0].id, id)
-    assert.equal((await call(`/admin/portal/companies/${id}`, { token })).status, 200)
+    assert.equal((await listFor(email, token)).data.count, 1)
+    assert.equal((await call(rejectedApplicationPath, { token })).status, 200)
   }
   assert.equal((await call("/admin/customers", { token: managerA })).status, 403)
   assert.equal((await call("/admin/products", { token: managerA })).status, 403)
   assert.equal((await call("/admin/invites", { token: managerA })).status, 403)
   assert.equal((await call("/admin/portal/staff", { token: managerA })).status, 403)
-  assert.equal((await action("invite", managerA, {})).status, 400)
-  assert.equal((await action("decision", managerA, { status: "approved" })).status, 200)
-  const rejected = await action("invite", managerA, {})
-  assert.equal(rejected.status, 200)
-  assert.equal((await action("decision", managerB, { status: "rejected" })).status, 200)
-  assert.equal((await call("/portal/invitations/accept", { method: "POST", body: { token: rejected.data.token, password: `Test-${randomUUID()}` } })).status, 400)
-  assert.equal((await action("invite", managerA, {})).status, 400)
-  assert.equal((await action("decision", managerA, { status: "approved" })).status, 200)
-  const old = await action("invite", managerA, {})
+  assert.equal((await applicationAction(rejectedApplicationPath, "invite", managerA, {})).status, 400)
+  assert.equal((await applicationAction(rejectedApplicationPath, "decision", managerB, { status: "rejected" })).status, 200)
+  assert.equal((await call("/portal/applications", { method: "POST", body: application })).status, 202)
+  const renewed = await listFor(email)
+  assert.equal(renewed.data.count, 2)
+  const appPath = `/admin/portal/applications/${renewed.data.applications.find(row => row.status === "pending").id}`
+  const reviewedInn = testInn()
+  const review = { status: "approved", inn: reviewedInn, full_name: application.full_name, phone: application.phone,
+    position: application.position, company_location: "Обновлённый город из анкеты", checked_details: true, checked_company: true,
+    company: { mode: "new", name: application.company_name, location: "Проверенный город" } }
+  for (const field of ["checked_details", "checked_company"]) {
+    assert.equal((await applicationAction(appPath, "decision", managerA, { ...review, [field]: false })).status, 400)
+  }
+  const decisions = await Promise.all([managerA, managerB].map(token => applicationAction(appPath, "decision", token, review)))
+  assert.deepEqual(decisions.map(result => result.status).sort(), [200, 409])
+  const id = decisions.find(result => result.status === 200).data.company_id
+  const action = (name, token, body) => call(`/admin/portal/companies/${id}/${name}`, { method: "POST", token, body })
+  const applicationDetail = await call(appPath, { token: managerA })
+  assert.equal(applicationDetail.data.application.inn, application.inn)
+  assert.equal(applicationDetail.data.application.reviewed.inn, reviewedInn)
+  assert.equal(applicationDetail.data.company.id, id)
+  const matches = `/admin/portal/applications/lookup?inn=${reviewedInn}`
+  assert.equal((await call(matches)).status, 401)
+  assert.equal((await call(matches, { token: managerA })).data.company.id, id)
+  assert.equal((await call("/portal/applications", { method: "POST", body: { ...application, company_name: "Ignored" } })).status, 202)
+  assert.equal((await listFor(email)).data.count, 2)
+  assert.equal((await applicationAction(appPath, "invite", managerA, { email: "swapped@example.test" })).status, 400)
+  const old = await applicationAction(appPath, "invite", managerA, {})
   assert.equal(old.status, 200)
-  assert.equal((await action("invite", managerA, {})).status, 409)
-  const current = await action("invite", managerB, { replace: true })
+  assert.equal(old.data.email, email)
+  assert.equal((await applicationAction(appPath, "invite", managerA, {})).status, 409)
+  const current = await applicationAction(appPath, "invite", managerB, { replace: true })
   assert.equal(current.status, 200)
+  const joinedEmail = `joined-${randomUUID()}@example.test`
+  assert.equal((await call("/portal/applications", { method: "POST", body: { ...application, email: joinedEmail, inn: reviewedInn } })).status, 202)
+  const joinedPath = `/admin/portal/applications/${(await listFor(joinedEmail)).data.applications[0].id}`
+  assert.equal((await applicationAction(joinedPath, "decision", managerA, review)).status, 409)
+  assert.equal((await applicationAction(joinedPath, "decision", managerA, { ...review, inn: testInn(), company: { mode: "existing", id } })).status, 409)
+  assert.equal((await applicationAction(joinedPath, "decision", managerA, { ...review, company: { mode: "existing", id } })).data.company_id, id)
+  assert.equal((await applicationAction(joinedPath, "invite", managerA, {})).data.email, joinedEmail)
+  assert.equal((await call(`/admin/portal/companies/${id}`, { token: managerA })).data.company.company_location, review.company.location)
   const accept = body => call("/portal/invitations/accept", { method: "POST", body })
   const password = "Test-only-" + randomUUID()
   assert.equal((await accept({ token: old.data.token, password })).status, 400)
@@ -128,6 +166,9 @@ test("managers share admission, orders and chat while buyers are isolated by com
   const results = await Promise.all([accept({ token: current.data.token, password }), accept({ token: current.data.token, password })])
   assert.deepEqual(results.map(r => r.status).sort(), [201, 400])
   assert.equal((await accept({ token: current.data.token, password })).status, 400)
+  const conflict = await call("/portal/applications", { method: "POST", body: application })
+  assert.equal(conflict.status, 409)
+  assert.equal(conflict.data.code, "EMAIL_REGISTERED")
   const customer = await login(email, password, "customer")
   assert.equal((await call("/portal/me", { token: customer })).status, 200)
   const key = await call("/admin/api-keys", { method: "POST", token: admin, body: { title: "Admission test", type: "publishable" } })
@@ -482,11 +523,13 @@ test("managers share admission, orders and chat while buyers are isolated by com
   assert.equal(continued.status, 201)
   assert.equal(continued.data.message.actor_id, employee.user_id)
   const otherEmail = `chat-isolation-${randomUUID()}@example.test`
-  assert.equal((await post("/portal/applications", undefined, { ...application, email: otherEmail })).status, 202)
-  const otherCompany = await call(`/admin/portal/companies?email=${otherEmail}`, { token: admin })
-  const otherCompanyPath = `/admin/portal/companies/${otherCompany.data.companies[0].id}`
-  assert.equal((await post(otherCompanyPath + "/decision", managerA, { status: "approved" })).status, 200)
-  const otherInvite = await post(otherCompanyPath + "/invite", managerA, {})
+  const otherInn = testInn()
+  assert.equal((await post("/portal/applications", undefined, { ...application, email: otherEmail, inn: otherInn })).status, 202)
+  const otherPath = `/admin/portal/applications/${(await listFor(otherEmail)).data.applications[0].id}`
+  const otherDecision = await applicationAction(otherPath, "decision", managerA, { ...review, inn: otherInn })
+  assert.equal(otherDecision.status, 200)
+  const otherCompanyPath = `/admin/portal/companies/${otherDecision.data.company_id}`
+  const otherInvite = await applicationAction(otherPath, "invite", managerA, {})
   assert.equal(otherInvite.status, 200)
   const otherPassword = "Test-only-" + randomUUID()
   assert.equal((await accept({ token: otherInvite.data.token, password: otherPassword })).status, 201)

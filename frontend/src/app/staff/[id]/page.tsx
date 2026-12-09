@@ -20,12 +20,12 @@ export default async function CompanyPage({ params }: { params: Promise<{ id: st
       staffDirectory(token, true),
     ])
     const fields = [
-      ["Контакт", company.full_name], ["Должность", company.position], ["Регион", company.company_location],
+      ["ИНН", company.inn ?? "Не указан"], ["Контакт", company.full_name], ["Должность", company.position], ["Регион", company.company_location],
       ["Телефон", company.phone], ["Email", company.email], ["Звонок", dates(company.callback_moscow_from, company.callback_moscow_until)],
     ]
     return <>
       <div className="flex flex-wrap gap-5">
-        <a href="/staff">Все заявки</a>
+        <a href="/staff?view=companies">Все компании</a>
         {staff === null && company.status === "approved" &&
           <a href={`/staff/${company.id}/chat`}>Переписка компании</a>}
       </div>

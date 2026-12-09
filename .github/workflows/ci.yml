@@ -340,6 +340,7 @@ jobs:
       - name: Run backend integration tests
         working-directory: backend
         env:
+          DADATA_API_KEY: ''
           ADMISSION_FIXTURE_PATH: ${{ runner.temp }}/admission-fixtures.json
           PASSWORD_RESET_ORIGIN: http://127.0.0.1:3000
           SMTP_HOST: 127.0.0.1
@@ -491,7 +492,7 @@ jobs:
           done
           docker run -d --name ci-backend --network host \
             -e DATABASE_URL -e REDIS_URL -e JWT_SECRET -e COOKIE_SECRET \
-            -e STORE_CORS -e ADMIN_CORS -e AUTH_CORS -e LOCAL_HTTP "${images[backend]}"
+            -e STORE_CORS -e ADMIN_CORS -e AUTH_CORS -e LOCAL_HTTP -e DADATA_API_KEY= "${images[backend]}"
           docker run -d --name ci-frontend --network host -e MEDUSA_URL "${images[frontend]}"
           curl -fsS --retry 60 --retry-all-errors --retry-delay 2 --max-time 5 \
             --retry-max-time 120 --output /dev/null http://127.0.0.1:9000/health

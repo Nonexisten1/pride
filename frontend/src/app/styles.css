@@ -17,6 +17,7 @@ a { text-decoration: underline; text-underline-offset: .23em; }
 .panel { padding: clamp(1rem, 4vw, 2.2rem); background: #fefdf7; border: 1px solid #cbd0c2; border-radius: .6rem; }
 label { display: grid; gap: .32rem; font-size: .95rem; font-weight: 620; min-width: 0; }
 input, select, textarea { border: 1px solid #849186; border-radius: .3rem; background: white; width: 100%; min-height: 2.85rem; padding: .6rem .7rem; font-weight: 400; }
+input[type="checkbox"] { width: auto; min-height: auto; padding: 0; }
 button { padding: .66rem 1rem; border-radius: .32rem; border: 1px solid #153d2d; background: #153d2d; color: #fff; font-weight: 650; cursor: pointer; min-height: 2.75rem; }
 button:hover { background: #26624b; }
 button:disabled { opacity: .55; cursor: wait; }

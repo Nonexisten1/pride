@@ -28,7 +28,8 @@ test("another manager downloads the XLSX uploaded by the buyer", async ({ page: 
   const manager = await browser.newPage({ baseURL })
   try {
     await signIn(manager, "/staff/login", managerAccount.email, managerAccount.password)
-    await manager.getByLabel("Email из заявки").fill(approvedBuyer.email)
+    await manager.getByRole("link", { name: "Реестр компаний" }).click()
+    await manager.getByLabel("Email", { exact: true }).fill(approvedBuyer.email)
     await manager.getByRole("button", { name: "Найти", exact: true }).click()
     await expect(manager.getByText(approvedBuyer.email, { exact: true })).toBeVisible()
     await manager.getByRole("listitem").filter({ hasText: approvedBuyer.email }).getByRole("link").click()

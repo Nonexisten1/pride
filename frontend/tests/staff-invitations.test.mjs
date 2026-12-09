@@ -212,9 +212,8 @@ const company = {
 }
 
 test("company forms work without a manager assignment and only enable controls after mounting", async () => {
-  const pending = { ...company, status: "pending" }
-  const markup = renderToStaticMarkup(createElement(CompanyControls, { company: pending, members: [] }))
-  assert.match(markup, /<button[^>]*type="submit"[^>]*disabled[^>]*>Одобрить/)
+  const markup = renderToStaticMarkup(createElement(CompanyControls, { company, members: [] }))
+  assert.match(markup, /<button[^>]*type="submit"[^>]*disabled[^>]*>Выдать приглашение/)
   assert.doesNotMatch(markup, /manager_id/)
 
   const buyer = { id: "pcm_buyer", status: "active", email: "other@example.test" }
@@ -291,4 +290,148 @@ test("chat shows a named manager when the feed provides an author", async () => 
   const markup = renderToStaticMarkup(await ChatThread({ company: company.id, query: {} }))
   assert.match(markup, /manager@example\.test/)
   assert.match(markup, /Закупщик/)
+})
+
+const { ApplicationForm } = await import('../src/app/forms')
+const { submitApplication, suggestCompanyName } = await import('../src/app/actions')
+const { lookupCompany, reviewApplication } = await import('../src/app/staff/applications/actions')
+const { default: ApplicationPage } = await import('../src/app/staff/applications/[id]/page')
+const { ReviewForm } = await import('../src/app/staff/applications/[id]/review-form')
+const { default: Staff } = await import('../src/app/staff/page')
+const application = { ...company, id: 'pca_application', status: 'pending', full_name: 'Покупатель',
+  phone: '+70000000000', position: 'Закупщик', company_location: 'Москва', inn: '7707083893' }
+const existingCompany = { id: 'pco_company', inn: application.inn, company_name: 'Проверенная компания', company_location: 'Москва' }
+const responseWith = status => new PortalError(status)
+
+async function typeValue(window, input, value) {
+  await act(() => {
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(input, value)
+    input.dispatchEvent(new window.Event('input', { bubbles: true }))
+  })
+}
+const buttonText = (document, text) => [...document.querySelectorAll('button')].find(button => button.textContent === text)
+
+test('application form offers the exact INN suggestion and links registered buyers to recovery', async () => {
+  await renderInDom(ApplicationForm, 'https://portal.example.test/apply', async (window, document) => {
+    const input = name => document.querySelector(`[name=${name}]`)
+    api.mockResolvedValueOnce({ name: 'Проверенная компания' })
+    await typeValue(window, input('inn'), application.inn)
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 400)) })
+    const suggestion = buttonText(document, 'Подставить: Проверенная компания')
+    assert.ok(suggestion)
+    await act(() => suggestion.click())
+    assert.equal(input('company_name').value, 'Проверенная компания')
+    for (const [name, value] of Object.entries({ full_name: application.full_name, phone: application.phone,
+      email: application.email, company_location: 'Москва', position: 'Закупщик', date: '2030-01-08', from: '10:00', until: '11:00' })) {
+      await typeValue(window, input(name), value)
+    }
+    api.mockRejectedValueOnce(responseWith(409))
+    await act(async () => document.querySelector('form').requestSubmit(document.querySelector('form button:not([type=button])')))
+    assert.equal(api.mock.lastCall[1].body.inn, application.inn)
+    assert.match(document.body.textContent, /На этот email уже есть аккаунт/)
+    assert.equal(document.querySelector('a').getAttribute('href'), '/forgot-password')
+    api.mockRejectedValueOnce(responseWith(400))
+    await typeValue(window, input('inn'), '7707083894')
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 400)) })
+    assert.match(document.body.textContent, /контрольные цифры ИНН/)
+  })
+  assert.deepEqual(await suggestCompanyName('123'), { name: null })
+  assert.match((await submitApplication({}, field({}))).error, /Проверьте ИНН/)
+})
+
+test('review actions preserve the chosen company and never substitute the recipient of an application invitation', async () => {
+  const id = application.id
+  const action = data => reviewApplication(id, {}, field(data))
+  session.mockResolvedValueOnce(undefined)
+  await assert.rejects(lookupCompany(application.inn), /redirect \/staff\/login/)
+  api.mockRejectedValueOnce(responseWith(400)).mockRejectedValueOnce(new Error())
+  assert.match((await lookupCompany(application.inn)).error, /Проверьте ИНН/)
+  assert.match((await lookupCompany(application.inn)).error, /Не удалось/)
+  assert.match((await reviewApplication('invalid', {}, field({}))).error, /недоступна/)
+  assert.match((await action({})).error, /Выберите действие/)
+  api.mockRejectedValueOnce(responseWith(409)).mockRejectedValueOnce(new Error())
+  assert.deepEqual(await action({ operation: 'invite' }), { replace: true })
+  assert.match((await action({ operation: 'invite' })).error, /Не удалось выдать/)
+  const invitation = { token, email: application.email, expires_at: '2030-01-08T10:00:00Z' }
+  api.mockResolvedValueOnce(invitation)
+  assert.deepEqual(await action({ operation: 'invite', email: 'other@example.test', replace: 'true' }), { invitation })
+  assert.deepEqual(api.mock.lastCall[1].body, { replace: true })
+  const approve = { operation: 'approved', inn: application.inn, checked_details: 'on', checked_company: 'on', company_id: existingCompany.id }
+  api.mockRejectedValueOnce(responseWith(409)).mockRejectedValueOnce(responseWith(400)).mockResolvedValueOnce({})
+  assert.match((await action(approve)).error, /Повторите поиск/)
+  assert.deepEqual(api.mock.lastCall[1].body.company, { mode: 'existing', id: existingCompany.id })
+  assert.match((await action({ ...approve, company_id: undefined, operation: 'rejected' })).error, /Не удалось принять/)
+  await assert.rejects(action({ ...approve, company_id: existingCompany.id }), /redirect \/staff\/applications/)
+})
+
+test('review form requires a selection and two confirmations, which reset when the INN changes', async () => {
+  await renderInDom(() => createElement(ReviewForm, { application }), 'https://portal.example.test/staff/applications/pca_application', async (window, document) => {
+    const click = async name => {
+      await act(() => buttonText(document, name).click())
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) })
+    }
+    const accept = () => buttonText(document, 'Принять заявку')
+    const check = input => act(() => input.click())
+    assert.equal(accept().disabled, true)
+    api.mockResolvedValueOnce({ company: existingCompany })
+    await click('Найти компанию по ИНН')
+    assert.match(document.body.textContent, /Проверенная компания/)
+    const [company, details, representative] = document.querySelectorAll('input[type=checkbox]')
+    await check(company)
+    await check(details)
+    assert.equal(accept().disabled, true)
+    await check(representative)
+    assert.equal(accept().disabled, false)
+    await typeValue(window, document.querySelector('[name=inn]'), '500100732259')
+    assert.equal(accept().disabled, true)
+    assert.equal(document.querySelector('[name=company_id]'), null)
+    api.mockResolvedValueOnce({ company: null })
+    await click('Найти компанию по ИНН')
+    await check(document.querySelector('input[type=checkbox]'))
+    assert.ok(document.querySelector('[name=company_name]'))
+    await typeValue(window, document.querySelector('[name=company_name]'), 'Новый кабинет')
+    await typeValue(window, document.querySelector('[name=new_location]'), 'Казань')
+    await check(document.querySelector('[name=checked_details]'))
+    await check(document.querySelector('[name=checked_company]'))
+    api.mockRejectedValueOnce(responseWith(409))
+    await act(async () => document.querySelector('form').requestSubmit(accept()))
+    assert.deepEqual(api.mock.lastCall[1].body.company, { mode: 'new', name: 'Новый кабинет', location: 'Казань' })
+    assert.match(document.body.textContent, /Повторите поиск/)
+  })
+})
+
+test('staff pages link to the original application and keep the invitation in its own approved state', async () => {
+  api.mockResolvedValueOnce({ applications: [application], count: 1 }).mockRejectedValueOnce(responseWith(403))
+  let html = renderToStaticMarkup(await Staff({ searchParams: Promise.resolve({}) }))
+  assert.match(html, /\/staff\/applications\/pca_application/)
+  api.mockResolvedValueOnce({ companies: [existingCompany], count: 1 }).mockRejectedValueOnce(responseWith(403))
+  html = renderToStaticMarkup(await Staff({ searchParams: Promise.resolve({ view: 'companies' }) }))
+  assert.match(html, /\/staff\/pco_company/)
+  const params = Promise.resolve({ id: application.id })
+  const approved = { ...application, status: 'approved', reviewed: application }
+  api.mockResolvedValueOnce({ application: approved, company: existingCompany })
+  html = renderToStaticMarkup(await ApplicationPage({ params }))
+  assert.match(html, /Исходная анкета/)
+  assert.match(html, /Проверенные данные/)
+  assert.match(html, /Приглашение по заявке/)
+  api.mockRejectedValueOnce(responseWith(404))
+  await assert.rejects(ApplicationPage({ params }), /not found/)
+  await renderInDom(() => createElement(ReviewForm, { application: approved, companyName: existingCompany.company_name }),
+    'https://portal.example.test/staff/applications/pca_application', async (window, document) => {
+      const invite = () => act(async () => document.querySelector('form').requestSubmit(document.querySelector('form button:not([type=button])')))
+      api.mockRejectedValueOnce(responseWith(409))
+      await invite()
+      assert.ok(buttonText(document, 'Подтвердить перевыпуск приглашения'))
+      api.mockResolvedValueOnce({ token, email: application.email, expires_at: '2030-01-08T10:00:00Z' })
+      await invite()
+      assert.equal(document.querySelector('a').getAttribute('href'), `/activate#${token}`)
+      const write = mock().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error())
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: write } })
+      const copy = () => act(async () => buttonText(document, 'Скопировать приглашение').click())
+      await copy()
+      assert.match(write.mock.lastCall[0], new RegExp(`/activate#${token}`))
+      assert.match(document.body.textContent, /Приглашение скопировано/)
+      await copy()
+      assert.match(document.body.textContent, /Скопируйте адрес ссылки/)
+    })
 })

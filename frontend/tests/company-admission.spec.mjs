@@ -1,10 +1,16 @@
-import { randomUUID } from "node:crypto"
+import { randomInt, randomUUID } from "node:crypto"
 import { expect, test } from "@playwright/test"
 import { browserBaseURL, readBrowserFixtures, signIn } from "./browser-helpers.mjs"
 
 test.use({ baseURL: browserBaseURL, timezoneId: "Europe/Moscow" })
 
-async function submitApplication(page, company, email) {
+function testInn() {
+  const prefix = String(randomInt(100000000, 1000000000))
+  const weights = [2, 4, 10, 3, 5, 9, 4, 6, 8]
+  return prefix + (weights.reduce((sum, weight, i) => sum + weight * Number(prefix[i]), 0) % 11 % 10)
+}
+
+async function submitApplication(page, company, email, inn) {
   const tomorrowInMoscow = new Date(Date.now() + (24 + 3) * 60 * 60 * 1000)
   while ([0, 6].includes(tomorrowInMoscow.getUTCDay())) {
     tomorrowInMoscow.setUTCDate(tomorrowInMoscow.getUTCDate() + 1)
@@ -15,6 +21,8 @@ async function submitApplication(page, company, email) {
   await expect(submit).toBeEnabled()
   await page.getByLabel("Имя и фамилия").fill("Тестовый покупатель")
   await page.getByLabel("Телефон").fill("+79990001001")
+  await page.getByLabel("ИНН организации или ИП").fill(inn)
+  await expect(page.getByText("Подсказки нет. Введите название и город вручную.")).toBeVisible()
   await page.getByLabel("Название компании").fill(company)
   await page.getByLabel("Должность").fill("Закупщик")
   await page.getByLabel("Город или регион").fill("Москва")
@@ -27,16 +35,20 @@ async function submitApplication(page, company, email) {
 }
 
 async function copyInvitation(manager, email) {
-  await manager.getByLabel("Email сотрудника").fill(email)
+  await expect(manager.getByText(email, { exact: true }).last()).toBeVisible()
   await manager.getByRole("button", { name: "Выдать приглашение", exact: true }).click()
-  await expect(manager.getByText(`Для ${email}, действует до`, { exact: false })).toBeVisible()
-  await manager.getByRole("button", { name: "Скопировать приглашение" }).click()
-  await expect(manager.getByText("Приглашение скопировано.", { exact: true })).toBeVisible()
-  const invitation = await manager.evaluate(() => navigator.clipboard.readText())
-  const prefix = new URL("/activate#", manager.url()).href
-  const link = invitation.split(/\s+/).find(word => word.startsWith(prefix))
-  if (!link) throw new Error("Invitation link is missing from the clipboard")
-  return link
+  const invite = manager.getByRole("link", { name: "Открыть ссылку приглашения" })
+  await expect(invite).toBeVisible()
+  return new URL(await invite.getAttribute("href"), manager.url()).href
+}
+
+async function checkApplication(manager) {
+  await manager.getByLabel("Проверил данные анкеты").check()
+  const accept = manager.getByRole("button", { name: "Принять заявку" })
+  await expect(accept).toBeDisabled()
+  await manager.getByLabel("Проверил ИНН и убедился, что клиент представляет эту компанию").check()
+  await accept.click()
+  await expect(manager.getByText("Одобрена", { exact: true })).toBeVisible()
 }
 
 async function activateAndSignIn(page, link, email, company) {
@@ -62,11 +74,12 @@ test("company admission keeps the second buyer active after revoking the first",
   if (!managerAccount?.email || !managerAccount.password) throw new Error("A manager fixture is required")
   const run = randomUUID()
   const company = `Тестовая компания ${run}`
+  const inn = testInn()
   const firstEmail = `buyer-one-${run}@example.test`
   const secondEmail = `buyer-two-${run}@example.test`
 
   await test.step("Buyer submits the company application", async () => {
-    await submitApplication(firstBuyer, company, firstEmail)
+    await submitApplication(firstBuyer, company, firstEmail, inn)
   })
 
   await test.step("The administrator can open the application without a manager assignment form", async () => {
@@ -74,23 +87,39 @@ test("company admission keeps the second buyer active after revoking the first",
     try {
       await signIn(admin, "/staff/login", adminEmail, adminPassword)
       await admin.getByRole("link", { name: company, exact: true }).click()
-      await expect(admin.getByRole("button", { name: "Одобрить" })).toBeVisible()
+      await expect(admin.getByRole("button", { name: "Принять заявку" })).toBeVisible()
       await expect(admin.getByLabel("Ответственный менеджер")).toHaveCount(0)
     } finally {
       await admin.close()
     }
   })
 
-  const manager = await browser.newPage({ baseURL, permissions: ["clipboard-read", "clipboard-write"] })
+  const manager = await browser.newPage({ baseURL })
   const secondBuyer = await browser.newPage({ baseURL })
   try {
-    await test.step("Manager approves the company and invites both buyers", async () => {
+    await test.step("Manager creates the company and invites the first buyer", async () => {
       await signIn(manager, "/staff/login", managerAccount.email, managerAccount.password)
       await manager.getByRole("link", { name: company, exact: true }).click()
-      await manager.getByRole("button", { name: "Одобрить" }).click()
-      await expect(manager.getByText("Одобрена", { exact: true })).toBeVisible()
+      await manager.getByLabel("Имя и фамилия").fill("Проверенный покупатель")
+      await manager.getByRole("button", { name: "Найти компанию по ИНН" }).click()
+      await manager.getByLabel("Создать компанию").check()
+      await manager.getByLabel("Проверенное название компании").fill(company)
+      await manager.getByLabel("Проверенный город компании").fill("Москва")
+      await checkApplication(manager)
       await activateAndSignIn(firstBuyer, await copyInvitation(manager, firstEmail), firstEmail, company)
-      await activateAndSignIn(secondBuyer, await copyInvitation(manager, secondEmail), secondEmail, company)
+    })
+
+    await test.step("Manager finds the existing INN and invites the second buyer to the same company", async () => {
+      const submittedName = `${company} — филиал`
+      await submitApplication(secondBuyer, submittedName, secondEmail, inn)
+      await manager.getByRole("link", { name: "Все заявки" }).click()
+      await manager.getByRole("link", { name: submittedName, exact: true }).click()
+      await manager.getByRole("button", { name: "Найти компанию по ИНН" }).click()
+      await manager.getByLabel("Выбрать эту компанию").check()
+      await checkApplication(manager)
+      const invitation = await copyInvitation(manager, secondEmail)
+      await activateAndSignIn(secondBuyer, invitation, secondEmail, company)
+      await manager.getByRole("link", { name: company, exact: true }).click()
     })
 
     await test.step("Revoking the first buyer invalidates their open session only", async () => {
