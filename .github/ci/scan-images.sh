@@ -23,9 +23,8 @@ image="$registry/$component@$digest"
 
 trivy_status=0
 docker run --rm --network host -v "$reports:/reports" \
-  -v "$PWD/.github/ci/trivyignore.yaml:/trivyignore.yaml:ro" ghcr.io/aquasecurity/trivy:0.76.2 \
+  ghcr.io/aquasecurity/trivy:0.76.2 \
   image --image-src remote --insecure --scanners vuln --severity HIGH,CRITICAL --exit-code 1 \
-  --ignorefile /trivyignore.yaml --show-suppressed \
   --format json --output "/reports/$component-trivy.json" "$image" || trivy_status=$?
 
 updates=http://127.0.0.1:6060/matcher/api/v1/internal/update_operation
