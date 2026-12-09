@@ -6,7 +6,9 @@ import { z } from "@medusajs/framework/zod"
 import { createCustomerAccountWorkflow } from "@medusajs/medusa/core-flows"
 import AdmissionService from "../modules/admission/service"
 import { ADMISSION_MODULE } from "../modules/admission"
-import { validateCallback, tokenHash, wallClock, validateInvitation } from "../modules/admission/policy.cjs"
+import { tokenHash, wallClock, validateInvitation } from "../modules/admission/policy.cjs"
+
+import { portalDb } from "./portal-db"
 
 export const admission = (scope: MedusaContainer) => scope.resolve<AdmissionService>(ADMISSION_MODULE)
 export const actor = (req: MedusaRequest) => (req as AuthenticatedMedusaRequest).auth_context
@@ -18,12 +20,6 @@ export function parse<T extends z.ZodTypeAny>(schema: T, body: unknown): z.infer
   return result.data
 }
 const text = (max: number) => z.string().trim().min(1).max(max)
-export const applicationSchema = z.object({
-  full_name: text(200), phone: text(30).regex(/^\+?[0-9 ()-]+$/).refine(value => value.replace(/\D/g, "").length >= 7),
-  company_name: text(250), position: text(150), company_location: text(250),
-  email: z.string().trim().email().max(254).toLowerCase(),
-  callback_from: text(35), callback_until: text(35), callback_timezone: text(80),
-}).strict()
 export const acceptSchema = z.object({ token: z.string().regex(/^[a-f0-9]{64}$/), password: z.string().min(12).max(128) }).strict()
 export const staffSchema = z.object({
   user_id: text(100), role: z.enum(["administrator", "manager"]), create_only: z.boolean().optional(),
@@ -83,40 +79,17 @@ export function locked<T>(scope: MedusaContainer, id: string, job: (signal?: Abo
 }
 export function checkLock(signal?: AbortSignal) { signal?.throwIfAborted() }
 
-export async function submitApplication(req: MedusaRequest) {
-  const input = parse(applicationSchema, req.body)
-  let callback
-  try { callback = validateCallback(input) } catch { throw invalid("Choose a future callback within Monday–Friday 08:00–17:00 Europe/Moscow; date, offset and client timezone must agree") }
-  const key = createHash("sha256").update(input.email).digest("hex")
-  await locked(req.scope, `email:${key}`, async signal => {
-    const service = admission(req.scope)
-    if ((await service.listCompanies({ email: input.email })).length) return
-    checkLock(signal)
-    await service.createCompanies({ ...input, ...callback })
-  })
-}
-export async function companyAction(req: MedusaRequest, id: string, action: string) {
+export async function companyAction(req: MedusaRequest, id: string, action: string, applicantEmail?: string) {
   return locked(req.scope, `company:${id}`, async signal => {
     const service = admission(req.scope)
-    const staff = await staffFor(req)
+    await staffFor(req)
     const company = await service.retrieveCompany(id)
-    const clearInvitations = () => service.updateCompanyMembers({
-      selector: { company_id: id },
-      data: { invitation_hash: null, invitation_expires_at: null },
-    })
-    if (action === "decision") {
-      const input = parse(z.object({ status: z.enum(["approved", "rejected"]) }).strict(), req.body)
-      const [registered] = await service.listCompanyMembers({ company_id: id, customer_id: { $ne: null } }, { take: 1 })
-      if (registered) throw invalid("An active company cannot be reviewed as a new application")
-      checkLock(signal)
-      await clearInvitations()
-      return companyView(await service.updateCompanies({ id, status: input.status, decided_by: staff.user_id }))
-    }
     if (action === "invite") {
-      const input = parse(z.object({ email: z.string().trim().email().max(254).toLowerCase().optional(),
-        replace: z.boolean().optional() }).strict(), req.body)
-      if (company.status !== "approved") throw invalid("Company must be approved")
+      const inviteOptions = z.object({ replace: z.boolean().optional() }).strict()
+      const input = applicantEmail ? { ...parse(inviteOptions, req.body), email: applicantEmail } :
+        parse(inviteOptions.extend({ email: z.string().trim().email().max(254).toLowerCase().optional() }), req.body)
       const email = input.email ?? company.email
+      if (company.status !== "approved") throw invalid("Company must be approved")
       const [member] = await service.listCompanyMembers({ company_id: id, email }, { take: 1 })
       if (member?.customer_id || member?.disabled_at) throw invalid("This employee already has a membership")
       if (member?.invitation_hash && member.invitation_expires_at &&
@@ -189,10 +162,14 @@ async function activateMember(
   let customerId: string | undefined
   try {
     check()
+    const reviewed = await portalDb(req.scope)("portal_application").select("reviewed").where({
+      company_id: company.id, email: member.email, status: "approved",
+    }).first()
+    const contact = reviewed?.reviewed ?? (member.email === company.email ? company : null)
     const { result } = await createCustomerAccountWorkflow(req.scope).run({ input: {
       authIdentityId: authId,
       customerData: { email: member.email, company_name: company.company_name,
-        ...(member.email === company.email ? { first_name: company.full_name, phone: company.phone } : {}) },
+        ...(contact ? { first_name: contact.full_name, phone: contact.phone } : {}) },
     } })
     customerId = result.id
     check()

@@ -2,7 +2,8 @@ import { model } from "@medusajs/framework/utils"
 
 export default model.define("portal_company", {
   id: model.id({ prefix: "pco" }).primaryKey(),
-  email: model.text().unique(),
+  email: model.text(),
+  inn: model.text().unique().nullable(),
   full_name: model.text(),
   phone: model.text(),
   company_name: model.text(),

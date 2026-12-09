@@ -4,7 +4,7 @@ export async function GET(req: MedusaRequest, res: MedusaResponse) {
   await staffFor(req)
   const { limit, offset, email } = parse(pageSchema, req.query)
   const [companies, count] = await admission(req.scope).listAndCountCompanies({
-    ...(email ? { email } : {}),
+    status: "approved", ...(email ? { email } : {}),
   }, { take: limit, skip: offset, order: { created_at: "DESC" } })
   res.json({ companies: companies.map(companyView), count, limit, offset })
 }

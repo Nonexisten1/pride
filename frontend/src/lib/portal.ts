@@ -6,6 +6,7 @@ export type Role = "customer" | "user"
 
 export type Company = {
   id: string
+  inn?: string | null
   email: string
   company_name: string
   full_name: string

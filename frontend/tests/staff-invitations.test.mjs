@@ -212,9 +212,8 @@ const company = {
 }
 
 test("company forms work without a manager assignment and only enable controls after mounting", async () => {
-  const pending = { ...company, status: "pending" }
-  const markup = renderToStaticMarkup(createElement(CompanyControls, { company: pending, members: [] }))
-  assert.match(markup, /<button[^>]*type="submit"[^>]*disabled[^>]*>Одобрить/)
+  const markup = renderToStaticMarkup(createElement(CompanyControls, { company, members: [] }))
+  assert.match(markup, /<button[^>]*type="submit"[^>]*disabled[^>]*>Выдать приглашение/)
   assert.doesNotMatch(markup, /manager_id/)
 
   const buyer = { id: "pcm_buyer", status: "active", email: "other@example.test" }

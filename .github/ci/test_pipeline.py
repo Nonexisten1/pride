@@ -185,6 +185,16 @@ class PipelineTest(unittest.TestCase):
         self.assertIn("MEDUSA_FILE_BASE_URL", staging.partition("  smoke)")[2])
         self.assertIn("upload_volume", staging.partition("  smoke)")[2])
 
+    def test_admission_checks_exercise_the_form_without_external_credentials(self):
+        integration = next(step for step in self.jobs["integration"]["steps"]
+                           if step.get("name") == "Run backend integration tests")
+        self.assertEqual(integration["env"]["DADATA_API_KEY"], "")
+        self.assertIn("test:admission", integration["run"])
+        images = next(step for step in self.jobs["e2e"]["steps"]
+                      if step.get("name") == "Start the scanned images")
+        self.assertIn("-e DADATA_API_KEY=", images["run"])
+        self.assertNotIn("secrets.DADATA", images["run"])
+
     def test_integration_uses_a_trusted_starttls_test_inbox(self):
         steps = {step.get("name"): step for step in self.jobs["integration"]["steps"]}
         self.assertIn("--smtp-require-starttls", steps["Start test SMTP inbox"]["run"])

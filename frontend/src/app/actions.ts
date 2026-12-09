@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache"
 import { clearSession, portal, PortalError, session, signIn } from "../lib/portal"
 import type { Invitation, Role } from "../lib/portal"
 
-type State = { error?: string; success?: string; email?: string; replaceEmail?: string; invitation?: Invitation }
+type State = { error?: string; success?: string; email?: string; replaceEmail?: string; invitation?: Invitation; registered?: boolean }
 const field = (data: FormData, name: string) => String(data.get(name) ?? "")
 const email = (data: FormData) => field(data, "email").trim().toLowerCase()
 
@@ -21,16 +21,17 @@ function message(error: unknown, invalid: string) {
 export async function submitApplication(_state: State, data: FormData): Promise<State> {
   const from = field(data, "callback_from")
   const until = field(data, "callback_until")
-  const invalid = "Проверьте анкету и выберите будущее время звонка в будний день с 08:00 до 17:00 по Москве."
+  const invalid = "Проверьте ИНН и остальные поля анкеты. Выберите будущее время звонка в будний день с 08:00 до 17:00 по Москве."
   if (!from || !until) return { error: invalid }
   try {
     await portal("/portal/applications", { body: {
-      full_name: field(data, "full_name"), company_name: field(data, "company_name"), phone: field(data, "phone"),
+      inn: field(data, "inn"), full_name: field(data, "full_name"), company_name: field(data, "company_name"), phone: field(data, "phone"),
       email: email(data), position: field(data, "position"), company_location: field(data, "company_location"),
       callback_from: from, callback_until: until, callback_timezone: field(data, "callback_timezone"),
     } })
     return { success: "Заявка отправлена. Менеджер свяжется с вами по указанному телефону." }
   } catch (error) {
+    if (error instanceof PortalError && error.status === 409) return { error: "На этот email уже есть аккаунт.", registered: true }
     return { error: message(error, invalid) }
   }
 }
@@ -80,7 +81,6 @@ export async function companyAction(id: string, _state: State, data: FormData): 
   const action = field(data, "operation")
   let body: object
   switch (action) {
-    case "decision": body = { status: field(data, "status") }; break
     case "invite": body = { email: email(data), replace: field(data, "replace") === "true" }; break
     case "disable-member": body = { member_id: field(data, "member_id") }; break
     default: return { error: "Выберите действие." }
@@ -102,3 +102,9 @@ export async function companyAction(id: string, _state: State, data: FormData): 
   redirect(`/staff/${id}`)
 }
 
+
+export async function suggestCompanyName(inn: string) {
+  if (!/^(?:\d{10}|\d{12})$/.test(inn)) return { name: null }
+  try { return await portal<{ name: string | null }>("/portal/company-suggestion", { body: { inn } }) }
+  catch (error) { return { name: null, invalid: error instanceof PortalError && error.status === 400 } }
+}

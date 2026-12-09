@@ -14,7 +14,8 @@ async function staffGate(req: MedusaRequest, _res: MedusaResponse, next: MedusaN
   if (staff.role === "manager" && !["/admin/users/me", "/admin/modules"].includes(path) &&
     !(req.method === "POST" && path === "/admin/portal/password/change") &&
     !(req.method === "GET" && ["/admin/portal/catalog", "/admin/portal/me"].includes(path)) &&
-    !/^\/admin\/portal\/companies(?:\/[^/]+(?:\/(?:decision|invite|members|disable-member|chat(?:\/attachments)?))?)?$/.test(path) &&
+    !/^\/admin\/portal\/applications(?:\/(?:lookup|pca_[a-z0-9]+(?:\/(?:decision|invite))?))?$/.test(path) &&
+    !/^\/admin\/portal\/companies(?:\/[^/]+(?:\/(?:invite|members|disable-member|chat(?:\/attachments)?))?)?$/.test(path) &&
     !/^\/admin\/portal\/orders(?:\/[^/]+(?:\/(?:confirm|pay|ship|documents-sent|messages|proposal))?)?$/.test(path)) throw forbidden()
   next()
 }

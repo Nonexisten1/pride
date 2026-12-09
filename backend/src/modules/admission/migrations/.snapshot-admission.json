@@ -297,6 +297,22 @@
           "enumItems": [],
           "mappedType": "text"
         },
+        "inn": {
+          "name": "inn",
+          "type": "text",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": true,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "enumItems": [],
+          "mappedType": "text"
+        },
         "full_name": {
           "name": "full_name",
           "type": "text",
@@ -530,13 +546,13 @@
       "schema": "public",
       "indexes": [
         {
-          "keyName": "IDX_portal_company_email_unique",
+          "keyName": "IDX_portal_company_inn_unique",
           "columnNames": [],
           "composite": false,
           "constraint": false,
           "primary": false,
           "unique": false,
-          "expression": "CREATE UNIQUE INDEX IF NOT EXISTS \"IDX_portal_company_email_unique\" ON \"portal_company\" (\"email\") WHERE deleted_at IS NULL"
+          "expression": "CREATE UNIQUE INDEX IF NOT EXISTS \"IDX_portal_company_inn_unique\" ON \"portal_company\" (\"inn\") WHERE deleted_at IS NULL"
         },
         {
           "keyName": "IDX_portal_company_deleted_at",

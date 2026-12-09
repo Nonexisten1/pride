@@ -25,7 +25,7 @@ function fixture() {
     }],
     retrieveCompany: async id => { assert.equal(id, company.id); return company },
     listAndCountCompanies: async filter => {
-      assert.deepEqual(filter, { email: company.email })
+      assert.deepEqual(filter, { email: company.email, status: "approved" })
       return [[company], 1]
     },
     listCompanies: async ({ id, status }) => [{ id, status }],
@@ -77,17 +77,16 @@ function fixture() {
   return { company, order, email, req }
 }
 
-test("a manager finds and admits an unassigned company", async () => {
+test("a manager can find an approved company and invite a buyer without an assignment", async () => {
   const { company, req } = fixture()
-  company.status = "pending"
   const request = req()
   request.query.email = company.email
   await listCompanies(request, { json: result => assert.equal(result.companies[0].id, company.id) })
-  assert.equal((await scopedCompany(request, company.id)).status, "pending")
+  assert.equal((await scopedCompany(request, company.id)).status, "approved")
+  company.status = "pending"
   request.body = {}
   await assert.rejects(() => companyAction(request, company.id, "invite"), /must be approved/)
-  request.body = { status: "approved" }
-  assert.equal((await companyAction(request, company.id, "decision")).decided_by, "manager")
+  company.status = "approved"
   request.body = {}
   const invite = await companyAction(request, company.id, "invite")
   assert.equal(invite.email, company.email)

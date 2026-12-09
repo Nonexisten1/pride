@@ -1,7 +1,7 @@
 "use client"
 
 import { useActionState, useEffect, useState } from "react"
-import { activate, login, submitApplication } from "./actions"
+import { activate, login, submitApplication, suggestCompanyName } from "./actions"
 import type { Role } from "../lib/portal"
 
 export function Feedback({ error, success }: { error?: string; success?: string }) {
@@ -35,6 +35,17 @@ export function ApplicationForm() {
   const [timezone, setTimezone] = useState("")
   useEffect(() => setTimezone(Intl.DateTimeFormat().resolvedOptions().timeZone), [])
   const [values, setValues] = useState<Record<string, string>>({})
+  const inn = (values.inn ?? "").trim()
+  const [suggestion, setSuggestion] = useState<{ inn: string; name: string | null; invalid?: boolean }>()
+  useEffect(() => {
+    if (!/^(?:\d{10}|\d{12})$/.test(inn)) return
+    let cancelled = false
+    const timer = setTimeout(async () => {
+      const result = await suggestCompanyName(inn)
+      if (!cancelled) setSuggestion({ inn, ...result })
+    }, 350)
+    return () => { cancelled = true; clearTimeout(timer) }
+  }, [inn])
   const valueFor = (name: string) => ({
     name, value: values[name] ?? "",
     onChange: (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -51,6 +62,10 @@ export function ApplicationForm() {
     <input type="hidden" name="callback_from" value={callbackFrom} />
     <input type="hidden" name="callback_until" value={callbackUntil} />
     <div className="grid gap-4 sm:grid-cols-2">
+      <label>ИНН организации или ИП<input {...valueFor("inn")} inputMode="numeric" pattern="[0-9]{10}|[0-9]{12}" maxLength={12} required /></label>
+      {suggestion?.inn === inn && (suggestion.name
+        ? <button className="secondary" type="button" onClick={() => setValues(previous => ({ ...previous, company_name: suggestion.name! }))}>Подставить: {suggestion.name}</button>
+        : <p role="status">{suggestion.invalid ? "Проверьте контрольные цифры ИНН." : "Подсказки нет. Введите название и город вручную."}</p>)}
       {applicationFields.map(field => <label key={field.name}>{field.label}
         <input {...valueFor(field.name)} type={field.type ?? "text"} maxLength={field.max} required />
       </label>)}
@@ -66,6 +81,7 @@ export function ApplicationForm() {
       {callbackFrom && callbackUntil && <p className="text-sm">По Москве: {`${clock.format(new Date(callbackFrom))} — ${clock.format(new Date(callbackUntil))}`} МСК</p>}
     </fieldset>
     <Feedback {...result} />
+    {result.registered && <a href="/forgot-password">Сбросить пароль</a>}
     <button className="justify-self-start" disabled={pending || !timezone}>{pending ? "Отправляем…" : "Отправить заявку"}</button>
   </form>
 }
