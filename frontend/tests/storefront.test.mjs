@@ -301,6 +301,32 @@ test("cart history shows pending company orders and keeps the history tab when p
   await assert.rejects(() => open({ tab: "history" }), /redirect \/login/)
 })
 
+test("favorites navigation clears the current category and considers products from the whole catalog", async () => {
+  const category = { id: "household", name: "Хозяйственные", rank: 0 }
+  respond("/portal/public-catalog?limit=100&offset=0", {
+    products: [{ ...product, categories: [category] }, { ...product, id: "p2", handle: "cloth" }],
+    next_offset: null,
+  })
+  const renderCatalog = async params => renderSite(await Products({ searchParams: Promise.resolve(params) }))
+  const filters = () => document.querySelector('nav[aria-label="Фильтры каталога"]')
+  document.body.innerHTML = await renderCatalog({ category: category.id })
+  const favorites = filters().querySelector('a[href="/products?favorites=1"]')
+  assert.equal(favorites?.textContent, "Избранное")
+  assert.equal(favorites.hasAttribute("aria-current"), false)
+  assert.ok(document.querySelector('[data-product-handle]'))
+  assert.equal(document.querySelector('[data-product-handle="cloth"]'), null)
+
+  document.body.innerHTML = await renderCatalog({ category: category.id, favorites: "1" })
+  assert.equal(filters().querySelector('[aria-current="page"]').textContent, "Избранное")
+  assert.equal(document.querySelector('.pride-product-breadcrumbs [aria-current="page"]'), null)
+  const catalog = await Products({ searchParams: Promise.resolve({ category: category.id, favorites: "1" }) })
+  localStorage.setItem("pride-guest-favorites", JSON.stringify(["p2"]))
+  document.body.innerHTML = ""
+  await renderFavorites(await catalog.type(catalog.props))
+  assert.equal(document.querySelectorAll('[data-product-handle]').length, 1)
+  assert.ok(document.querySelector('[data-product-handle="cloth"]'))
+})
+
 test("the storefront lists, sorts and filters products across catalog pages", async () => {
   const renderCatalog = async category => renderSite(await Products({ searchParams: Promise.resolve({ category }) }))
   respond("/portal/public-catalog?limit=100&offset=0", { products: [], next_offset: null })
@@ -329,7 +355,7 @@ test("the storefront lists, sorts and filters products across catalog pages", as
   const cards = () => [...document.querySelectorAll("[data-product-handle]")].map(card => card.dataset.productHandle)
   document.body.innerHTML = html
   const tabs = [...document.querySelectorAll(".pride-product-categories a")]
-  assert.deepEqual(tabs.map(tab => tab.textContent), ["Хозяйственные", "Автомобильные"])
+  assert.deepEqual(tabs.map(tab => tab.textContent), ["Хозяйственные", "Автомобильные", "Избранное"])
   assert.deepEqual(cards(), [product.handle, "cloth", "without-category"])
 
   document.body.innerHTML = await renderCatalog(new URL(tabs[0].href, "https://example.test").searchParams.get("category"))
@@ -478,9 +504,10 @@ test("color swatches open the first photo specific to the color and select its v
 
 const favoritesKey = "pride-guest-favorites"
 
-async function favoritesCatalog() {
+async function favoritesCatalog(onlyFavorites = false) {
   const { FavoritesCatalog } = await import("../src/app/products/favorites-catalog")
   return createElement(FavoritesCatalog, {
+    onlyFavorites,
     cards: [product, { ...product, id: "p2", title: "Салфетка", handle: "cloth" }].map(item => ({
       id: item.id, title: item.title, handle: item.handle,
       view: createElement("a", { href: `/products/${item.handle}` }, item.title),
@@ -497,7 +524,7 @@ async function renderFavorites(children) {
 }
 
 const heart = (id = product.handle) => document.querySelector(`[data-product-handle="${id}"] .pride-product-favorite`)
-const filterFavorites = () => document.querySelector(".pride-favorites-filter")
+const filterFavorites = () => document.querySelector('a[href="/products?favorites=1"]')
 
 test("guests mark whole products without navigating, filter them, and keep the list after reopening", async () => {
   const catalog = await favoritesCatalog()
@@ -508,13 +535,13 @@ test("guests mark whole products without navigating, filter them, and keep the l
   await act(() => heart().click())
   assert.equal(heart().getAttribute("aria-pressed"), "true")
   assert.deepEqual(JSON.parse(localStorage.getItem(favoritesKey)), ["p1"])
-  await act(() => filterFavorites().click())
-  assert.equal(filterFavorites().getAttribute("aria-pressed"), "true")
+  await renderFavorites(await favoritesCatalog(true))
+  assert.equal(filterFavorites().getAttribute("aria-current"), "page")
   assert.equal(heart("cloth"), null)
   await act(() => root.render(null))
   await renderFavorites(catalog)
   assert.equal(heart().getAttribute("aria-pressed"), "true")
-  await act(() => filterFavorites().click())
+  await renderFavorites(await favoritesCatalog(true))
   await act(() => heart().click())
   assert.equal(heart(), null)
   assert.match(document.body.textContent, /Нет товаров в избранном/)
