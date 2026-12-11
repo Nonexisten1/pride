@@ -13,9 +13,10 @@ export const metadata: Metadata = { title: "Хозяйственные това�
 const assets = "/pride-catalog/"
 const photoSizes = "(max-width: 620px) 50vw, (max-width: 960px) 33vw, 290px"
 export default async function Products({ searchParams }: {
-  searchParams: Promise<{ category?: string | string[] }>
+  searchParams: Promise<{ category?: string | string[]; favorites?: string | string[] }>
 }) {
-  const { category } = await searchParams
+  const { category, favorites } = await searchParams
+  const onlyFavorites = favorites === "1"
   const products: PublicProduct[] = []
   let offset: number | null = 0
   do {
@@ -30,7 +31,7 @@ export default async function Products({ searchParams }: {
     for (const entry of product.categories ?? []) categories.set(entry.id, entry)
   }
   const sections = [...categories.values()].sort((a, b) => a.rank - b.rank || a.id.localeCompare(b.id))
-  const active = typeof category === "string" ? categories.get(category) : undefined
+  const active = !onlyFavorites && typeof category === "string" ? categories.get(category) : undefined
   const visibleProducts = active
     ? products.filter(product => product.categories?.some(entry => entry.id === active.id))
     : products
@@ -42,10 +43,11 @@ export default async function Products({ searchParams }: {
       <nav className="pride-product-breadcrumbs" aria-label="Хлебные крошки">
         <Link href="/">Главная</Link>
         <Image src={assets + "imgVector2.svg"} alt="" width={108} height={1} />
-        <Link href="/products" aria-current={active ? undefined : "page"}>Все товары</Link>
+        <Link href="/products" aria-current={active || onlyFavorites ? undefined : "page"}>Все товары</Link>
       </nav>
       {products.length === 0 && <p>В каталоге пока нет опубликованных товаров.</p>}
       <FavoritesCatalog
+        onlyFavorites={onlyFavorites}
         categories={sections.length > 0 ? sections.map(({ id, name }) => <li key={id}>
           <Link href={{ pathname: "/products", query: { category: id } }}
             aria-current={active?.id === id ? "page" : undefined}>{name}</Link>

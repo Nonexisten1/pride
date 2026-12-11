@@ -33,14 +33,13 @@
   .pride-product-link:is(:hover, :focus-visible) .pride-product-hover { opacity: 1; }
 }
 .pride-empty-catalog-filters { margin: 21px 0 24px; }
-.pride-products button:is(.pride-favorites-filter, .pride-product-favorite), .pride-favorites-status button {
+.pride-products button.pride-product-favorite, .pride-favorites-status button {
   padding: 0;
   border: 0;
   background: transparent;
   color: inherit;
   font-weight: inherit;
 }
-.pride-products .pride-favorites-filter[aria-pressed="true"] { font-weight: 600; text-decoration: underline; text-underline-offset: .25em; }
 .pride-favorites-status { margin-bottom: 16px; }
 .pride-favorites-status button { text-decoration: underline; text-underline-offset: .25em; }
 .pride-product-card { position: relative; }
@@ -58,7 +57,7 @@
   & .pride-heart-default { visibility: hidden; }
   & .pride-heart-active { visibility: visible; }
 }
-.pride-product-favorite:focus-visible, .pride-favorites-filter:focus-visible {
+.pride-product-favorite:focus-visible, .pride-product-categories a:focus-visible, .pride-empty-catalog-filters a:focus-visible {
   outline: 2px solid #163b72;
   outline-offset: 3px;
 }
