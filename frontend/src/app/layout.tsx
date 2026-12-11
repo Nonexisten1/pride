@@ -1,10 +1,15 @@
 import type { Metadata } from "next"
 import type { ReactNode } from "react"
+import { session } from "../lib/portal"
+import { FavoritesProvider } from "./favorites/provider"
+import { favoritesSessionKey } from "./favorites/session-key"
 import "./styles.css"
 
 export const metadata: Metadata = { title: "Pride — портал покупателей" }
 
-export default function Layout({ children }: { children: ReactNode }) {
+export default async function Layout({ children }: { children: ReactNode }) {
+  const token = await session("customer")
+  const sessionKey = token ? favoritesSessionKey(token) : undefined
   return <html lang="ru"><body>
     <header className="site-header"><nav aria-label="Основное меню">
       <a className="wordmark" href="/">Pride</a>
@@ -13,6 +18,8 @@ export default function Layout({ children }: { children: ReactNode }) {
         <a href="/staff">Менеджерам</a>
       </div>
     </nav></header>
-    <main id="main">{children}</main>
+    <main id="main"><FavoritesProvider key={sessionKey ?? "guest"} sessionKey={sessionKey}>
+      {children}
+    </FavoritesProvider></main>
   </body></html>
 }

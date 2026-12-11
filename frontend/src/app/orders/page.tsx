@@ -19,7 +19,8 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
   return <>
     <div className="flex flex-wrap gap-5">
       <Link href="/account" prefetch={false}>Кабинет компании</Link>
-      <Link href="/catalog" prefetch={false}>Каталог</Link>
+      <Link href="/products" prefetch={false}>Каталог товаров</Link>
+      <Link href="/cart" prefetch={false}>Корзина</Link>
     </div>
     <h1 className="mt-4">Заявки компании</h1>
     {!data.orders.length && <p>{offset ? "На этой странице заявок нет." : "У компании пока нет заявок."}</p>}

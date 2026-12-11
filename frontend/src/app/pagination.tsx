@@ -12,10 +12,15 @@ export function Pagination({ path, count, offset, label }: { path: string; count
   const current = offset / limit + 1
   const next = offset + limit < count && offset < maxOffset
   if (current === 1 && !next) return null
+  const url = new URL(path, "http://localhost")
+  function href(page: number) {
+    url.searchParams.set("page", String(page))
+    return url.pathname + url.search + url.hash
+  }
   return <nav className="mt-6 flex flex-wrap items-center gap-5" aria-label={label}>
-    {current > 1 && <Link prefetch={false} href={`${path}?page=${current - 1}`}>Назад</Link>}
+    {current > 1 && <Link prefetch={false} href={href(current - 1)}>Назад</Link>}
     <span>Страница {current}</span>
-    {next && <Link prefetch={false} href={`${path}?page=${current + 1}`}>Дальше</Link>}
+    {next && <Link prefetch={false} href={href(current + 1)}>Дальше</Link>}
   </nav>
 }
 

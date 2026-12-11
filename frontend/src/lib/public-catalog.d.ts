@@ -5,6 +5,7 @@ export type CatalogVariant = {
   title: string
   sku: string
   items_per_pack: number
+  packs_per_box: number
   items_per_box: number
   color?: { id: string; label: string; hex: string | null }
   images?: CatalogPhoto[]

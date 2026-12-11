@@ -51,7 +51,15 @@ async function checkApplication(manager) {
   await expect(manager.getByText("Одобрена", { exact: true })).toBeVisible()
 }
 
-async function activateAndSignIn(page, link, email, company) {
+const guestFavorites = page => page.evaluate(() => JSON.parse(localStorage.getItem("pride-guest-favorites") ?? "[]"))
+
+async function activateAndSignIn(page, link, email, company, checkFavorites = false) {
+  const heart = page.getByRole("button", { name: /^Избранное: / }).first()
+  if (checkFavorites) {
+    await page.goto("/products")
+    await heart.click()
+    await expect.poll(() => guestFavorites(page)).toHaveLength(1)
+  }
   const password = `Test-${randomUUID()}`
   await page.goto(link)
   await page.getByLabel("Новый пароль").fill(password)
@@ -59,10 +67,30 @@ async function activateAndSignIn(page, link, email, company) {
   await page.getByRole("button", { name: "Установить пароль и войти" }).click()
   const heading = page.getByRole("heading", { name: company, exact: true })
   await expect(heading).toBeVisible()
+  if (checkFavorites) {
+    await expect.poll(() => guestFavorites(page)).toEqual([])
+    await page.goto("/products")
+    await expect(heart).toHaveAttribute("aria-pressed", "true")
+    await page.goto("/account")
+  }
   await page.getByRole("button", { name: "Выйти" }).click()
   await expect(page).toHaveURL(/\/login$/)
+  if (checkFavorites) {
+    await page.goto("/products")
+    await expect(heart).toHaveAttribute("aria-pressed", "false")
+    await heart.click()
+    await expect.poll(() => guestFavorites(page)).toHaveLength(1)
+  }
   await signIn(page, "/login", email, password)
   await expect(heading).toBeVisible()
+  if (checkFavorites) {
+    await expect.poll(() => guestFavorites(page)).toEqual([])
+    await page.goto("/products")
+    await page.getByRole("button", { name: "Избранное", exact: true }).click()
+    await expect(page.getByRole("button", { name: /^Избранное: / })).toHaveCount(1)
+    await expect(heart).toHaveAttribute("aria-pressed", "true")
+    await page.goto("/account")
+  }
 }
 
 test("company admission keeps the second buyer active after revoking the first", async ({ browser, baseURL, page: firstBuyer }) => {
@@ -106,7 +134,7 @@ test("company admission keeps the second buyer active after revoking the first",
       await manager.getByLabel("Проверенное название компании").fill(company)
       await manager.getByLabel("Проверенный город компании").fill("Москва")
       await checkApplication(manager)
-      await activateAndSignIn(firstBuyer, await copyInvitation(manager, firstEmail), firstEmail, company)
+      await activateAndSignIn(firstBuyer, await copyInvitation(manager, firstEmail), firstEmail, company, true)
     })
 
     await test.step("Manager finds the existing INN and invites the second buyer to the same company", async () => {

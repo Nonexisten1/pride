@@ -32,7 +32,42 @@
   }
   .pride-product-link:is(:hover, :focus-visible) .pride-product-hover { opacity: 1; }
 }
-.pride-product-mark { position: absolute; inset: 13px 16px auto auto; }
+.pride-empty-catalog-filters { margin: 21px 0 24px; }
+.pride-products button:is(.pride-favorites-filter, .pride-product-favorite), .pride-favorites-status button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-weight: inherit;
+}
+.pride-products .pride-favorites-filter[aria-pressed="true"] { font-weight: 600; text-decoration: underline; text-underline-offset: .25em; }
+.pride-favorites-status { margin-bottom: 16px; }
+.pride-favorites-status button { text-decoration: underline; text-underline-offset: .25em; }
+.pride-product-card { position: relative; }
+.pride-product-favorite {
+  position: absolute;
+  inset: 10px 12px auto auto;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+}
+.pride-product-favorite img { grid-area: 1 / 1; pointer-events: none; }
+.pride-heart-active { visibility: hidden; }
+.pride-product-favorite:is([aria-pressed="true"], :focus-visible) {
+  & .pride-heart-default { visibility: hidden; }
+  & .pride-heart-active { visibility: visible; }
+}
+.pride-product-favorite:focus-visible, .pride-favorites-filter:focus-visible {
+  outline: 2px solid #163b72;
+  outline-offset: 3px;
+}
+@media (hover: hover) {
+  .pride-product-favorite:hover:not(:disabled) {
+    & .pride-heart-default { visibility: hidden; }
+    & .pride-heart-active { visibility: visible; }
+  }
+}
 .pride-product-copy { min-height: 90px; padding: 21px 0 12px; }
 .pride-product-copy h2 { font: 600 16px/20px var(--home-playfair), serif; }
 .pride-product-copy p { margin-top: 2px; font: 11px/1.39 var(--home-inter), sans-serif; }
@@ -53,5 +88,5 @@
   .pride-product-categories { font-size: 16px; }
   .pride-product-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 12px; }
   .pride-product-copy { padding-top: 12px; }
-  .pride-product-mark { inset: 8px 8px auto auto; width: 26px; height: auto; }
+  .pride-product-favorite { inset: 4px 4px auto auto; }
 }

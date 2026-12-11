@@ -42,13 +42,16 @@ export async function PrideSite({ children, catalog = false, product = false }: 
         <LogoLink className="pride-nav-logo pride-nav-glass" href="/" aria-label="Pride — главная">
           <Image src={prideAssets + "imgVector2.svg"} alt="" width={62} height={53} />
         </LogoLink>
-        <Link className="pride-account pride-nav-glass" href={staff ? "/staff" : account ? "/account" : "/login"} prefetch={false}>
-          <span className="pride-account-text">
-            <span>{accountLabel}</span>
-            {account && <strong title={account.company.company_name}>{account.company.company_name}</strong>}
-          </span>
-          <Image src={prideAssets + "imgGroup8.svg"} alt="" width={28} height={28} />
-        </Link>
+        <div className="pride-nav-account-links">
+          {account && <Link className="pride-nav-cart pride-nav-glass" href="/cart" prefetch={false}>Корзина</Link>}
+          <Link className="pride-account pride-nav-glass" href={staff ? "/staff" : account ? "/account" : "/login"} prefetch={false}>
+            <span className="pride-account-text">
+              <span>{accountLabel}</span>
+              {account && <strong title={account.company.company_name}>{account.company.company_name}</strong>}
+            </span>
+            <Image src={prideAssets + "imgGroup8.svg"} alt="" width={28} height={28} />
+          </Link>
+        </div>
       </nav>
     </header>
     {children}

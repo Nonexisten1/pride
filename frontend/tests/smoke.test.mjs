@@ -108,7 +108,8 @@ test("public pages work and protected pages redirect to the correct sign-in", as
   await expectPage("/apply", "Подключите компанию")
   await expectPage("/login", "Вход покупателя")
   await expectPage("/staff/login", "Вход для сотрудников")
-  for (const path of ["/account", "/catalog", "/orders", "/chat"]) await assertRedirect(path, "/login")
+  await assertRedirect("/catalog", "/products")
+  for (const path of ["/account", "/cart", "/cart?tab=history", "/orders", "/chat"]) await assertRedirect(path, "/login")
   for (const path of ["/staff", "/staff/orders", "/staff/team"]) {
     await assertRedirect(path, "/staff/login")
   }
@@ -140,16 +141,21 @@ test("manager can open orders while administrative pages remain closed", {
   assert.equal((await page("/staff/statistics", cookie)).status, 404)
 })
 
-test("approved buyer can open catalog, company orders and chat", {
+test("approved buyer can open the storefront, cart, company history and chat", {
   skip: !buyer.email || !buyer.password,
 }, async () => {
   const cookie = await cookieFor("customer", buyer.email, buyer.password)
   const landing = await expectPage("/", "Личный кабинет", cookie)
   assert.match(landing.text, /class="pride-account[^"]*" href="\/account"/)
+  assert.ok(landing.text.includes('href="/cart"'))
   const profile = await expectPage("/account", "Кабинет компании", cookie)
   assert.ok(profile.text.includes(buyer.email) && profile.text.includes("Последние заявки"))
-  assert.ok(profile.text.includes('href="/orders"') && profile.text.includes('href="/chat"'))
-  await expectPage("/catalog", "Каталог", cookie)
+  for (const link of ["/products", "/cart", "/cart?tab=history", "/chat"]) {
+    assert.ok(profile.text.includes(`href="${link}"`), link)
+  }
+  await expectPage("/products", "Каталог товаров", cookie)
+  await expectPage("/cart", "Заявка на заказ", cookie)
+  await expectPage("/cart?tab=history", "Заявки компании", cookie)
   await expectPage("/orders", "Заявки компании", cookie)
   await expectPage("/chat", "Переписка компании", cookie)
 })

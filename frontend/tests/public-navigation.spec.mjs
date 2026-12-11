@@ -120,3 +120,25 @@ test("reduced motion leaves product navigation instant", async ({ page }) => {
   await page.waitForFunction(() => !document.documentElement.matches(":active-view-transition"))
   expect(await page.evaluate(() => window.viewAnimations)).toEqual([])
 })
+
+test("a guest can favorite a product by keyboard without opening it and filter the saved selection", async ({ page }) => {
+  const catalog = browserBaseURL + "/products"
+  await page.goto(catalog)
+  const heart = page.getByRole("button", { name: /^Избранное: / }).first()
+  await expect(heart).toBeEnabled()
+  await heart.focus()
+  await expect(heart).toBeFocused()
+  await expect(heart).toHaveCSS("outline-style", "solid")
+  await page.keyboard.press("Space")
+  await expect(heart).toHaveAttribute("aria-pressed", "true")
+  await expect(page).toHaveURL(catalog)
+
+  await page.reload()
+  const filter = page.getByRole("button", { name: "Избранное", exact: true })
+  await filter.click()
+  await expect(page.getByRole("button", { name: /^Избранное: / })).toHaveCount(1)
+  await expect(heart).toHaveAttribute("aria-pressed", "true")
+  await heart.click()
+  await expect(page.getByRole("status")).toHaveText("Нет товаров в избранном.")
+  await expect(page).toHaveURL(catalog)
+})
