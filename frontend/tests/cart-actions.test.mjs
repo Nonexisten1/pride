@@ -6,6 +6,9 @@ class PortalError extends Error { constructor(status) { super(); this.status = s
 const portal = mock()
 const session = mock()
 mock.module("../src/lib/portal", () => ({ portal, session, PortalError }))
+const route = path => { throw new Error(path) }
+mock.module("next/navigation", () => ({ redirect: route, notFound: () => route("not-found") }))
+const { decideProposal } = await import("../src/app/order-actions")
 const { cartAction } = await import("../src/app/cart/actions")
 const key = orderDraftKey("member")
 
@@ -40,4 +43,21 @@ test("cart actions report session, validation and service failures", async () =>
   const cart = { revision: "fresh", items: [] }
   portal.mockResolvedValueOnce({ cart })
   assert.deepEqual(await cartAction(key), { cart })
+})
+
+
+test("the proposal action keeps a buyer on the existing order workflow", async () => {
+  const form = new FormData()
+  await assert.rejects(decideProposal("invalid", {}, form), /not-found/)
+  session.mockResolvedValue(undefined)
+  await assert.rejects(decideProposal("por_example", {}, form), /login/)
+  session.mockResolvedValue("signed-in")
+  assert.match((await decideProposal("por_example", {}, form)).error, /Выберите решение/)
+  form.set("decision", "accept")
+  portal.mockReset()
+  portal.mockRejectedValueOnce(new PortalError(409))
+  assert.match((await decideProposal("por_example", {}, form)).error, /уже изменилось/)
+  portal.mockResolvedValueOnce({})
+  await assert.rejects(decideProposal("por_example", {}, form), /orders\/por_example/)
+  assert.deepEqual(portal.mock.calls[1], ["/portal/orders/por_example/proposal", { token: "signed-in", body: { decision: "accept" } }])
 })
