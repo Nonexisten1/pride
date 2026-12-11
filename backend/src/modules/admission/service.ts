@@ -7,13 +7,25 @@ import StaffMember from "./models/staff-member"
 import OrderRequest from "./models/order-request"
 import ChatMessage from "./models/chat-message"
 
+type CartManager = { execute: (sql: string, params: unknown[]) => Promise<{ id: string }[]> }
+
 export default class AdmissionService extends MedusaService({ Company, CompanyMember, StaffMember, StaffInvitation, OrderRequest, ChatMessage }) {
   @InjectTransactionManager()
-  async createCartOrder(memberId: string, cart: Record<string, unknown>, order: {
+  async saveCartState(memberId: string, revision: string | null, cart: Record<string, unknown>,
+    @MedusaContext() context: Context<CartManager> = {}) {
+    const rows = await context.transactionManager!.execute(`
+      update portal_company_member set cart_state = ?::jsonb, updated_at = now()
+      where id = ? and disabled_at is null and deleted_at is null
+        and cart_state->>'revision' is not distinct from ?::text
+      returning id`, [JSON.stringify(cart), memberId, revision])
+    return rows.length === 1
+  }
+
+  @InjectTransactionManager()
+  async createCartOrder(memberId: string, revision: string, cart: Record<string, unknown>, order: {
     company_id: string; request_id: string; items: Record<string, unknown>; total_kopecks: number
-  }, @MedusaContext() context: Context = {}) {
-    const created = await this.createOrderRequests(order, context)
-    await this.updateCompanyMembers({ id: memberId, cart_state: cart }, context)
-    return created
+  }, @MedusaContext() context: Context<CartManager> = {}) {
+    if (!await this.saveCartState(memberId, revision, cart, context)) return null
+    return this.createOrderRequests(order, context)
   }
 }

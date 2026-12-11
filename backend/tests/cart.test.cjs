@@ -8,13 +8,20 @@ const { readCart, editCart } = require('../src/lib/cart')
 function fixture() {
   const members = new Map(['first', 'second'].map(id => [id, { id, customer_id: id, company_id: 'company', cart_state: null }]))
   const orders = []
+  const locks = []
+  let stale = false
   const service = {
     listCompanyMembers: async ({ customer_id }) => members.has(customer_id) ? [members.get(customer_id)] : [],
     listCompanies: async () => [{ id: 'company' }],
     retrieveCompanyMember: async id => members.get(id),
-    updateCompanyMembers: async ({ id, cart_state }) => { members.get(id).cart_state = cart_state },
+    saveCartState: async (id, _previous, cart) => {
+      if (stale) return false
+      members.get(id).cart_state = cart
+      return true
+    },
     listOrderRequests: async ({ company_id, request_id }) => orders.filter(o => o.company_id === company_id && o.request_id === request_id),
-    createCartOrder: async (id, cart, data) => {
+    createCartOrder: async (id, _previous, cart, data) => {
+      if (stale) return null
       const order = { ...data, status: 'submitted', id: `order-${orders.length}` }
       orders.push(order)
       members.get(id).cart_state = cart
@@ -24,7 +31,7 @@ function fixture() {
   let available = true
   const scope = { resolve: key => ({
     admission: service,
-    [Modules.LOCKING]: { execute: async (_key, fn) => fn() },
+    [Modules.LOCKING]: { execute: async (key, fn) => { locks.push(key); return fn() } },
     [ContainerRegistrationKeys.QUERY]: { graph: async () => ({ data: available ? [{
       id: 'box', title: 'box', product: { title: 'sponge', status: 'published' },
       price_set: { prices: [{ amount: 1500, currency_code: 'rub', rules_count: 0 }] },
@@ -33,7 +40,7 @@ function fixture() {
   const req = (actor_id, body) => ({ scope, body, auth_context: { actor_id, actor_type: 'customer' } })
   const read = (who = 'first') => readCart(req(who))
   const edit = (body, who = 'first') => editCart(req(who, body))
-  return { edit, read, req, orders, unavailable: () => { available = false } }
+  return { edit, read, req, orders, locks, stale: () => { stale = true }, unavailable: () => { available = false } }
 }
 
 const line = (quantity = 1) => ({ variant_id: 'box', quantity })
@@ -55,17 +62,21 @@ test('the cart saves current prices per box, isolates buyers and reports stale e
 })
 
 test('import preserves a nonempty cart, and cannot restore an imported draft after submission', async () => {
-  const { read, edit, orders } = fixture()
+  const { read, edit, orders, locks } = fixture()
   const migration = { action: 'import', draft_id: randomUUID(), items: [line(100)] }
   const imported = await edit(migration)
   assert.equal(imported.imported, true)
   const notImported = await edit({ ...migration, draft_id: randomUUID(), items: [line(2)] })
   assert.equal(notImported.imported, false)
+  assert.equal(notImported.import_processed, false)
   assert.equal(notImported.cart.items[0].quantity, 100)
   const sent = await edit({ action: 'submit', revision: imported.cart.revision })
   assert.equal(sent.order_id, 'order-0')
   assert.deepEqual(sent.cart.items, [])
-  assert.equal((await edit(migration)).imported, false)
+  assert.ok(locks.includes("portal:company:company"))
+  const replay = await edit(migration)
+  assert.equal(replay.imported, false)
+  assert.equal(replay.import_processed, true)
   const later = await edit({ action: 'edit', revision: sent.cart.revision, items: [line(2)] })
   const retried = await edit({ action: 'submit', revision: imported.cart.revision })
   assert.equal(retried.order_id, sent.order_id)
@@ -89,17 +100,39 @@ test('cart HTTP handlers return the current snapshot and require the customer se
   assert.equal(response.cart.items[0].quantity, 1)
 })
 
-test('cart submission passes one transaction to both writes', async () => {
+test('a stale database revision prevents both cart edits and order creation', async () => {
+  const { read, edit, stale, orders } = fixture()
+  const { cart } = await edit({ action: 'edit', revision: (await read()).revision, items: [line(100)] })
+  stale()
+  assert.equal((await edit({ action: 'edit', revision: cart.revision, items: [] })).conflict, true)
+  assert.equal((await edit({ action: 'submit', revision: cart.revision })).conflict, true)
+  assert.equal(orders.length, 0)
+  assert.equal((await read()).items[0].quantity, 100)
+})
+
+test('cart submission shares one database transaction and creates no order if the update loses the revision', async () => {
   const { default: Service } = require('../src/modules/admission/service')
-  const transactionManager = {}
   const calls = []
-  const result = await Service.prototype.createCartOrder.call({
+  let rowPresent = true
+  const transactionManager = {
+    execute: async (sql, params) => {
+      calls.push('cart')
+      assert.match(sql, /disabled_at is null/)
+      assert.match(sql, /cart_state->>'revision' is not distinct from/)
+      assert.deepEqual(params, ['{"items":[]}', 'buyer', 'previous'])
+      return rowPresent ? [{ id: 'buyer' }] : []
+    },
+  }
+  const service = Object.assign(Object.create(Service.prototype), {
     baseRepository_: { transaction: fn => fn(transactionManager) },
-    createOrderRequests: async (order, context) => { calls.push(context.transactionManager); return order },
-    updateCompanyMembers: async (member, context) => { calls.push(context.transactionManager); assert.equal(member.id, 'buyer') },
-  }, 'buyer', { items: [] }, { request_id: 'request' })
-  assert.deepEqual(calls, [transactionManager, transactionManager])
-  assert.equal(result.request_id, 'request')
+    createOrderRequests: async (order, context) => { calls.push('order'); assert.equal(context.transactionManager, transactionManager); return order },
+  })
+  const order = { request_id: 'request' }
+  assert.equal(await service.createCartOrder('buyer', 'previous', { items: [] }, order), order)
+  assert.deepEqual(calls, ['cart', 'order'])
+  rowPresent = false
+  assert.equal(await service.createCartOrder('buyer', 'previous', { items: [] }, order), null)
+  assert.deepEqual(calls, ['cart', 'order', 'cart'])
 })
 
 test('the migration adds nullable storage without changing existing membership rows', async () => {

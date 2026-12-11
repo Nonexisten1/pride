@@ -25,8 +25,8 @@ async function page(path, cookie) {
   return { status: response.status, location: response.headers.get("location"), text: await response.text() }
 }
 
-async function assertRedirect(path, login) {
-  const response = await page(path)
+async function assertRedirect(path, login, response) {
+  response ??= await page(path)
   if (response.location) {
     assert.ok([303, 307, 308].includes(response.status), path)
     assert.equal(new URL(response.location, frontend).pathname, login, path)
@@ -58,16 +58,7 @@ async function expectPage(path, heading, cookie) {
   return response
 }
 
-test("public pages work and protected pages redirect to the correct sign-in", async () => {
-  const health = await fetch(new URL("/health", backend), { signal: AbortSignal.timeout(10000) })
-  assert.equal(health.status, 200)
-  const home = await expectPage("/", "Каталог товаров")
-  assert.match(home.text, /class="pride-account[^"]*" href="\/login"/)
-  assert.ok(home.text.includes('href="/products"'))
-  assert.ok(home.text.includes('aria-label="Карта проезда"'))
-  assert.ok(home.text.includes("Построить маршрут"))
-  assert.doesNotMatch(home.text, /<iframe\b[^>]*map-widget/i)
-  const products = await expectPage("/products", "Каталог товаров")
+async function publicCatalog() {
   const catalog = []
   let offset = 0
   do {
@@ -79,6 +70,36 @@ test("public pages work and protected pages redirect to the correct sign-in", as
     catalog.push(...data.products)
     offset = data.next_offset
   } while (offset !== null)
+  return catalog
+}
+
+async function buyerHasMissingVariants(cookie) {
+  const publicIds = new Set((await publicCatalog()).flatMap(product => product.variants.map(variant => variant.id)))
+  const token = cookie.slice("pride_customer=".length)
+  for (let offset = 0; ; offset += 100) {
+    const response = await fetch(new URL(`/portal/catalog?limit=100&offset=${offset}`, backend), {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(10000),
+    })
+    assert.equal(response.status, 200)
+    const { products, count } = await response.json()
+    if (products.some(product => product.variants.some(variant =>
+      variant.unit_amount_kopecks !== null && !publicIds.has(variant.id)))) return true
+    if (offset + 100 >= count) return false
+  }
+}
+
+test("public pages work and protected pages redirect to the correct sign-in", async () => {
+  const health = await fetch(new URL("/health", backend), { signal: AbortSignal.timeout(10000) })
+  assert.equal(health.status, 200)
+  const home = await expectPage("/", "Каталог товаров")
+  assert.match(home.text, /class="pride-account[^"]*" href="\/login"/)
+  assert.ok(home.text.includes('href="/products"'))
+  assert.ok(home.text.includes('aria-label="Карта проезда"'))
+  assert.ok(home.text.includes("Построить маршрут"))
+  assert.doesNotMatch(home.text, /<iframe\b[^>]*map-widget/i)
+  const products = await expectPage("/products", "Каталог товаров")
+  const catalog = await publicCatalog()
   assert.equal((products.text.match(/class="pride-product-copy"/g) ?? []).length, catalog.length)
   assert.equal((products.text.match(/class="pride-product-hover"/g) ?? []).length,
     catalog.filter(product => product.images.length > 1).length)
@@ -154,6 +175,15 @@ test("approved buyer can open the storefront, cart, company history and chat", {
     assert.ok(profile.text.includes(`href="${link}"`), link)
   }
   await expectPage("/products", "Каталог товаров", cookie)
+  const missingVariants = await buyerHasMissingVariants(cookie)
+  const legacy = await page("/catalog", cookie)
+  if (missingVariants) {
+    assert.equal(legacy.status, 200)
+    assert.equal(legacy.location, null)
+    assert.match(legacy.text, /Заявка на заказ/)
+  } else {
+    await assertRedirect("/catalog", "/products", legacy)
+  }
   await expectPage("/cart", "Заявка на заказ", cookie)
   await expectPage("/cart?tab=history", "Заявки компании", cookie)
   await expectPage("/orders", "Заявки компании", cookie)

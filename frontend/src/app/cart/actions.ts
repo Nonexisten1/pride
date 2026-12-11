@@ -8,7 +8,7 @@ export type Cart = { revision: string; items: (OrderLine & { available: boolean 
 type Position = Pick<OrderLine, "variant_id" | "quantity">
 export type CartCommand = { action: "edit"; revision: string; items: Position[] } |
   { action: "import"; draft_id: string; items: Position[] } | { action: "submit"; revision: string }
-type CartResult = { cart?: Cart; error?: string; order_id?: string; conflict?: boolean }
+type CartResult = { cart?: Cart; error?: string; order_id?: string; conflict?: boolean; import_processed?: boolean }
 const signIn = { error: "Войдите в личный кабинет, чтобы открыть корзину." }
 
 export async function cartAction(key: string, command?: CartCommand): Promise<CartResult> {

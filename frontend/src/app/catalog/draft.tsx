@@ -56,7 +56,7 @@ export function OrderDraft({ storageKey, legacyKey, children, summaryAfterProduc
       const draft = legacyDraft(storageKey, legacyKey)
       try {
         let result = await cartAction(storageKey, draft?.command)
-        if (draft && result.cart && !result.error) draft.clear()
+        if (draft && result.import_processed) draft.clear()
         if (draft && !result.cart) result = { ...await cartAction(storageKey), error: result.error }
         if (active && before === mutation.current) {
           if (result.cart) setCart(result.cart)

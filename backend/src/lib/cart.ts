@@ -36,12 +36,13 @@ export async function readCart(req: MedusaRequest) {
 
 export async function editCart(req: MedusaRequest) {
   const input = parse(schema, req.body)
-  const { memberId } = await customerAccount(req)
+  const { memberId, company } = await customerAccount(req)
   const service = admission(req.scope)
-  return locked(req.scope, `cart:${memberId}`, async signal => {
+  return locked(req.scope, `company:${company.id}`, async signal => {
     const current = await customerAccount(req)
-    if (current.memberId !== memberId) throw forbidden()
+    if (current.memberId !== memberId || current.company.id !== company.id) throw forbidden()
     const saved = await state(req, memberId)
+    const conflict = async () => ({ conflict: true, cart: await view(req, await state(req, memberId)) })
     if (input.action === "submit") {
       if (saved.revision !== input.revision) {
         const [order] = await service.listOrderRequests({ company_id: current.company.id, request_id: input.revision }, { take: 1 })
@@ -52,25 +53,23 @@ export async function editCart(req: MedusaRequest) {
       const data = await prepareOrder(req, saved.items)
       const next = { ...saved, revision: randomUUID(), items: [] }
       checkLock(signal)
-      const order = await service.createCartOrder(memberId, next, {
+      const order = await service.createCartOrder(memberId, saved.revision, next, {
         company_id: current.company.id, request_id: saved.revision, ...data,
         items: { ...data.items, cart_member_id: memberId },
       })
-      return { order_id: order.id, cart: await view(req, next) }
+      return order ? { order_id: order.id, cart: await view(req, next) } : conflict()
     }
     if (input.action === "edit" && saved.revision !== input.revision) return { conflict: true, cart: await view(req, saved) }
-    if (input.action === "import" && (saved.items.length || saved.imported.includes(input.draft_id))) {
-      return { imported: false, cart: await view(req, saved) }
-    }
     if (input.action === "import") {
       const [oldOrder] = await service.listOrderRequests({ company_id: current.company.id, request_id: input.draft_id }, { take: 1 })
-      if (oldOrder) return { imported: false, cart: await view(req, saved) }
+      const processed = saved.imported.includes(input.draft_id) || Boolean(oldOrder)
+      if (processed || saved.items.length) return { imported: false, import_processed: processed, cart: await view(req, saved) }
     }
     const next = { revision: randomUUID(), items: sortedPositions(input.items),
       imported: input.action === "import" ? [...saved.imported, input.draft_id] : saved.imported }
     const cart = await view(req, next)
     checkLock(signal)
-    await service.updateCompanyMembers({ id: memberId, cart_state: next })
-    return { cart, imported: input.action === "import" }
+    if (!await service.saveCartState(memberId, saved.revision === emptyRevision ? null : saved.revision, next)) return conflict()
+    return { cart, imported: input.action === "import", import_processed: input.action === "import" }
   })
 }

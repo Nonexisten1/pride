@@ -178,9 +178,79 @@ test("the account and order history show the buyer's orders and keep profile nav
   await assert.rejects(Account, /redirect \/login/)
 })
 
-test("the retired catalog redirects even without a buyer session", async () => {
-  await assert.rejects(async () => Catalog({ searchParams: Promise.resolve({ page: "2" }) }), /redirect \/products/)
+const openLegacyCatalog = async (page = "1") => Catalog({ searchParams: Promise.resolve({ page }) })
+const privateProduct = {
+  id: product.id, handle: product.handle, title: product.title, description: product.description, thumbnail: null,
+  variants: [{ id: "v1", title: "Синяя", sku: "BLUE", unit_amount_kopecks: 45000 }],
+}
+const legacyFirst = "/portal/catalog?limit=30&offset=0"
+const legacySecond = "/portal/catalog?limit=30&offset=30"
+const publicFirst = "/portal/public-catalog?limit=100&offset=0"
+const publicSecond = "/portal/public-catalog?limit=100&offset=100"
+
+function legacyPage(path, products, count) {
+  respond(path, { products, count, currency_code: "rub", limit: 30, offset: path === legacyFirst ? 0 : 30 })
+}
+
+test("the old catalog redirects guests without comparing the catalogs", async () => {
+  await assert.rejects(() => openLegacyCatalog("2"), /redirect \/products/)
   assert.equal(requests.length, 0)
+})
+
+test("the old catalog redirects buyers when later public pages cover all orderable variants", async () => {
+  cookies.set("pride_customer", "buyer")
+  legacyPage(legacyFirst, [privateProduct], 31)
+  legacyPage(legacySecond, [{ ...privateProduct, id: "p2", variants: [
+    { id: "not-orderable", title: "Без цены", sku: null, unit_amount_kopecks: null },
+    { id: "v2", title: "Белая", sku: "WHITE", unit_amount_kopecks: 0 },
+  ] }], 31)
+  respond(publicFirst, { products: [], next_offset: 100 })
+  respond(publicSecond, { products: [
+    { ...product, variants: [product.variants[0]] },
+    { ...product, id: "p2", handle: "white", variants: [product.variants[1]] },
+  ], next_offset: null })
+  await assert.rejects(() => openLegacyCatalog(), /redirect \/products/)
+  assert.deepEqual(requests.map(([path]) => path).sort(), [legacyFirst, legacySecond, publicFirst, publicSecond].sort())
+  assert.ok(requests.filter(([path]) => path.startsWith("/portal/public-catalog")).every(([, token]) => token === undefined))
+  assert.ok(globalThis.fetch.mock.calls.every(([, options]) => options.method === "GET"))
+})
+
+test("the old catalog keeps a later orderable variant with no exact public ID available in the current draft", async () => {
+  cookies.set("pride_customer", "buyer")
+  legacyPage(legacyFirst, [privateProduct], 31)
+  legacyPage(legacySecond, [{ ...privateProduct, variants: [
+    { ...privateProduct.variants[0], id: "v1-legacy", title: "Синяя (другая фасовка)", unit_amount_kopecks: 0 },
+    { id: "not-orderable", title: "Без цены", sku: null, unit_amount_kopecks: null },
+  ] }], 31)
+  respond(publicFirst, { products: [product], next_offset: null })
+  respond("/portal/me", profile)
+  const fallback = await openLegacyCatalog("2")
+  const html = renderToStaticMarkup(fallback)
+  assert.match(html, /Синяя \(другая фасовка\)/)
+  assert.match(html, /Недоступно для заказа/)
+  assert.match(html, /href="\/products"/)
+  assert.match(html, /href="\/catalog\?page=1"/)
+  assert.match(html, /Заявка на заказ/)
+  assert.equal(requests.filter(([path]) => path === legacySecond).length, 1)
+
+  respond("/portal/cart", { cart: { revision: "initial", items: [{
+    variant_id: "v1-legacy", product_title: "Губка", variant_title: "Синяя (другая фасовка)",
+    unit_amount_kopecks: 0, quantity: 2,
+  }] } })
+  root = createRoot(document.body)
+  await act(() => root.render(fallback))
+  const addButtons = [...document.querySelectorAll('button[aria-label^="Добавить:"]')]
+  assert.deepEqual(addButtons.map(button => button.getAttribute("aria-label")), ["Добавить: Губка · Синяя (другая фасовка)"])
+  assert.equal(addButtons[0].disabled, false)
+  assert.match(addButtons[0].textContent, /В заявке 2/)
+  assert.ok(requests.some(([path, token]) => path === "/portal/cart" && token === "Bearer buyer"))
+})
+
+test("a rejected buyer session cannot open the old catalog", async () => {
+  cookies.set("pride_customer", "expired")
+  respond(legacyFirst, {}, 403)
+  await assert.rejects(() => openLegacyCatalog(), /redirect \/products/)
+  assert.deepEqual(requests, [[legacyFirst, "Bearer expired"]])
 })
 
 test("pagination changes only the page query parameter", () => {

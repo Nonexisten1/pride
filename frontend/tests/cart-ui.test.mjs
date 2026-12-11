@@ -55,3 +55,16 @@ test("the cart imports a legacy snapshot without sending prices and keeps it aft
   await click("Убрать")
   assert.match(document.body.textContent, /Добавьте нужные варианты/)
 })
+
+
+test("a nonempty account cart does not erase the skipped browser draft", async () => {
+  const saved = JSON.stringify({ id: "old", items: [line] })
+  sessionStorage.setItem("token", saved)
+  cartAction.mockResolvedValueOnce({ cart: full, import_processed: false })
+  await mount()
+  assert.equal(sessionStorage.getItem("token"), saved)
+  assert.match(document.body.textContent, /Губка/)
+  cartAction.mockResolvedValueOnce({ cart: empty, import_processed: true })
+  await act(async () => { window.dispatchEvent(new window.Event("focus")); await Promise.resolve() })
+  assert.equal(sessionStorage.getItem("token"), null)
+})
