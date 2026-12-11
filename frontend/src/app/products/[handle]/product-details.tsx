@@ -83,8 +83,8 @@ export function ProductDetails({ product, prices }: {
         </fieldset>}
         {product.description && <p>{product.description}</p>}
         <dl>
-          <div><dt>Количество в индивидуальной упаковке:</dt> <dd>{variant.items_per_pack} шт</dd></div>
-          <div><dt>Количество в транспортной упаковке:</dt> <dd>{variant.items_per_box} шт</dd></div>
+          <div><dt>Губок в пачке:</dt> <dd>{variant.items_per_pack}</dd></div>
+          <div><dt>Пачек в коробке:</dt> <dd>{variant.packs_per_box}</dd></div>
           <div><dt>Артикул:</dt> <dd>{variant.sku}</dd></div>
           {variant.color && <div><dt>Цвет:</dt> <dd>{variant.color.label}</dd></div>}
         </dl>

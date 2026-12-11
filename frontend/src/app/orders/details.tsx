@@ -6,7 +6,7 @@ function Lines({ items }: { items: OrderLine[] }) {
   return <ul className="divide-y divide-[#cbd0c2]">
     {items.map(line => <li key={line.variant_id} className="flex flex-wrap justify-between gap-2 py-3">
       <span>{line.product_title} · {line.variant_title}</span>
-      <span>{line.quantity} шт. × {rub(line.unit_amount_kopecks)}</span>
+      <span>Коробок: {line.quantity} · {rub(line.unit_amount_kopecks)} за коробку</span>
     </li>)}
   </ul>
 }

@@ -2,6 +2,7 @@ import Image from "next/image"
 import Link from "next/link"
 import { redirect } from "next/navigation"
 import { portal, PortalError, session, type CustomerAccount } from "../../lib/portal"
+import type { PublicCatalogPage } from "../../lib/public-catalog"
 import { rub } from "../../lib/orders"
 import { orderDraftKeys } from "../../lib/order-draft-key"
 import { limit, pageOffset, Pagination } from "../pagination"
@@ -26,27 +27,52 @@ function photoUrl(thumbnail: string | null) {
   return null
 }
 
+type CatalogPage = { products: Product[]; count: number }
+
+async function publicVariantIds() {
+  const ids = new Set<string>()
+  let offset: number | null = 0
+  do {
+    const page: PublicCatalogPage = await portal(`/portal/public-catalog?limit=100&offset=${offset}`)
+    for (const product of page.products) {
+      for (const variant of product.variants) ids.add(variant.id)
+    }
+    offset = page.next_offset
+  } while (offset !== null)
+  return ids
+}
+
 export default async function Catalog({ searchParams }: { searchParams: Promise<{ page?: string | string[] }> }) {
   const token = await session("customer")
-  if (!token) redirect("/login")
+  if (!token) redirect("/products")
   const { page } = await searchParams
   const offset = pageOffset(page)
-  let data: { products: Product[]; count: number }
-  let account: CustomerAccount
+  const loadPage = (start: number) => portal<CatalogPage>(`/portal/catalog?limit=${limit}&offset=${start}`, { token })
+  let data: CatalogPage | undefined
+  let account: CustomerAccount | undefined
   try {
-    const [catalog, profile] = await Promise.all([
-      portal<typeof data>(`/portal/catalog?limit=${limit}&offset=${offset}`, { token }),
-      portal<CustomerAccount>("/portal/me", { token }),
-    ])
-    data = catalog
-    account = profile
+    let catalog = await loadPage(0)
+    const publicIds = await publicVariantIds()
+    for (let start = 0; ; start += limit) {
+      if (start === offset) data = catalog
+      const missing = catalog.products.some(product => product.variants.some(variant =>
+        variant.unit_amount_kopecks !== null && !publicIds.has(variant.id)))
+      if (missing) {
+        [data, account] = await Promise.all([data ?? loadPage(offset), portal<CustomerAccount>("/portal/me", { token })])
+        break
+      }
+      if (start + limit >= catalog.count) break
+      catalog = await loadPage(start + limit)
+    }
   } catch (error) {
-    if (error instanceof PortalError && [401, 403].includes(error.status)) redirect("/login")
+    if (error instanceof PortalError && [401, 403].includes(error.status)) redirect("/products")
     throw error
   }
+  if (!data || !account) redirect("/products")
   const draftKeys = orderDraftKeys(account.member_id, token)
   return <>
     <div className="flex flex-wrap gap-5">
+      <Link href="/products" prefetch={false}>Витрина</Link>
       <Link href="/account" prefetch={false}>Кабинет компании</Link>
       <Link href="/orders" prefetch={false}>Мои заявки</Link>
     </div>

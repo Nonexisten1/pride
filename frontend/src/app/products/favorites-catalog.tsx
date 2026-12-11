@@ -1,0 +1,41 @@
+"use client"
+
+import Image from "next/image"
+import { useState, type ReactNode } from "react"
+import { useFavorites } from "../favorites/provider"
+
+type Card = { id: string; handle: string; title: string; view: ReactNode }
+
+export function FavoritesCatalog({ categories, cards, decoration }: {
+  categories?: ReactNode; cards: Card[]; decoration?: ReactNode
+}) {
+  const { ids, disabled, error, toggle, sync } = useFavorites()
+  const [only, setOnly] = useState(false)
+  const visible = only ? cards.filter(card => ids.has(card.id)) : cards
+
+  return <>
+    <nav aria-label="Фильтры каталога">
+      <ul className={categories ? "pride-product-categories" : "pride-empty-catalog-filters"}>
+        {categories}
+        <li><button type="button" className="pride-favorites-filter" aria-pressed={only}
+          onClick={() => setOnly(value => !value)}>Избранное</button></li>
+      </ul>
+    </nav>
+    {error && <div className="pride-favorites-status">
+      <p role="status">Не удалось обновить избранное.</p>
+      <button type="button" onClick={sync}>Повторить</button>
+    </div>}
+    {only && visible.length === 0 && !disabled && <p role="status">Нет товаров в избранном.</p>}
+    <ul className="pride-product-grid">
+      {visible.map(({ id, handle, title, view }) => <li key={id} className="pride-product-card" data-product-handle={handle}>
+        {view}
+        <button type="button" className="pride-product-favorite" aria-label={`Избранное: ${title}`}
+          aria-pressed={ids.has(id)} disabled={disabled} onClick={() => toggle(id)}>
+          <Image className="pride-heart-default" src="/pride-catalog/favorite-default.png" alt="" width={43} height={40} unoptimized />
+          <Image className="pride-heart-active" src="/pride-catalog/favorite-active.png" alt="" width={43} height={40} unoptimized />
+        </button>
+      </li>)}
+      {!only && decoration}
+    </ul>
+  </>
+}

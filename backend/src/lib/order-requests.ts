@@ -4,18 +4,18 @@ import { z } from "@medusajs/framework/zod"
 import { actor, admission, customerCompany, checkLock, forbidden, invalid, locked, parse, staffAuthorEmails, staffFor } from "./admission"
 import { baseRubKopecks, variantPriceFields } from "./portal-catalog"
 
-const positionsSchema = z.array(z.object({
+export const positionsSchema = z.array(z.object({
   variant_id: z.string().min(1).max(100), quantity: z.number().int().min(1).max(10000),
-}).strict()).min(1).max(50)
-const inputSchema = z.object({ request_id: z.string().uuid(), items: positionsSchema }).strict()
-const proposalSchema = z.object({ items: positionsSchema }).strict()
+}).strict()).max(50)
+const inputSchema = z.object({ request_id: z.string().uuid(), items: positionsSchema.min(1) }).strict()
+const proposalSchema = z.object({ items: positionsSchema.min(1) }).strict()
 const decisionSchema = z.object({ decision: z.enum(["accept", "reject"]) }).strict()
 const pagination = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(30),
   offset: z.coerce.number().int().min(0).max(100000).default(0),
 }).strict()
 
-type Position = { variant_id: string; quantity: number }
+export type Position = { variant_id: string; quantity: number }
 type Snapshot = Position & { product_title: string; variant_title: string; unit_amount_kopecks: number }
 type Proposal = {
   items: Snapshot[]
@@ -34,7 +34,7 @@ type CatalogVariant = Parameters<typeof baseRubKopecks>[0] & {
 const notFound = () => new MedusaError(MedusaError.Types.NOT_FOUND, "Order request not found")
 const conflict = (message: string) => new MedusaError(MedusaError.Types.CONFLICT, message)
 
-function sortedPositions(items: Position[]) {
+export function sortedPositions(items: Position[]) {
   const sorted = [...items].sort((a, b) => a.variant_id.localeCompare(b.variant_id))
   if (new Set(sorted.map(item => item.variant_id)).size !== sorted.length) throw invalid("Duplicate variants are not allowed")
   return sorted
@@ -75,14 +75,19 @@ function orderView<T extends { items: unknown; total_kopecks: unknown; proposal?
     effective_total_kopecks: Number(total_kopecks) + (proposal?.status === "accepted" ? proposal.total_kopecks : 0) }
 }
 
-async function catalogSnapshots(req: MedusaRequest, items: Position[], initial?: ReadonlyMap<string, Snapshot>): Promise<Snapshot[]> {
+export async function orderVariants(req: MedusaRequest, items: Position[]) {
+  if (!items.length) return new Map<string, CatalogVariant>()
   const query = req.scope.resolve(ContainerRegistrationKeys.QUERY)
   const { data } = await query.graph({
     entity: "product_variant",
     fields: ["id", "title", "product.title", "product.status", ...variantPriceFields],
     filters: { id: items.map(item => item.variant_id) },
   })
-  const variants = new Map((data as unknown as CatalogVariant[]).map(variant => [variant.id, variant]))
+  return new Map((data as unknown as CatalogVariant[]).map(variant => [variant.id, variant]))
+}
+
+async function catalogSnapshots(req: MedusaRequest, items: Position[], initial?: ReadonlyMap<string, Snapshot>): Promise<Snapshot[]> {
+  const variants = await orderVariants(req, items)
   return items.map(item => {
     const variant = variants.get(item.variant_id)
     if (!variant || variant.product?.status !== "published") throw invalid("A requested variant is unavailable")
@@ -97,6 +102,13 @@ async function catalogSnapshots(req: MedusaRequest, items: Position[], initial?:
 }
 
 const minimumOrderKopecks = 15_000_000
+
+export async function prepareOrder(req: MedusaRequest, items: Position[]) {
+  const lines = await catalogSnapshots(req, items)
+  const total_kopecks = amountOf(lines)
+  if (total_kopecks < minimumOrderKopecks) throw invalid("Minimum request amount is 150000 RUB")
+  return { items: { lines }, total_kopecks }
+}
 
 export async function submitOrder(req: MedusaRequest) {
   const input = parse(inputSchema, req.body)
@@ -113,13 +125,9 @@ export async function submitOrder(req: MedusaRequest) {
       return { order, created: false }
     }
 
-    const lines = await catalogSnapshots(req, items)
-    const total = amountOf(lines)
-    if (total < minimumOrderKopecks) throw invalid("Minimum request amount is 150000 RUB")
+    const data = await prepareOrder(req, items)
     checkLock(signal)
-    const order = await service.createOrderRequests({
-      company_id: company.id, request_id: input.request_id, items: { lines }, total_kopecks: total,
-    })
+    const order = await service.createOrderRequests({ company_id: company.id, request_id: input.request_id, ...data })
     return { order: orderView(order), created: true }
   })
 }

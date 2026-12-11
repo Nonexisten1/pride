@@ -52,6 +52,8 @@ export default defineMiddlewares({ routes: [
   { matcher: "/portal/chat", middlewares: portalCustomer },
   { matcher: "/portal/chat/attachments", bodyParser: { sizeLimit: "1400kb" }, middlewares: portalCustomer },
   { matcher: "/admin/portal/companies/:id/chat/attachments", bodyParser: { sizeLimit: "1400kb" } },
+  { matcher: "/portal/cart", middlewares: portalCustomer },
+  { matcher: "/portal/favorites", middlewares: portalCustomer },
   { matcher: "/portal/orders", middlewares: portalCustomer },
   { matcher: "/portal/orders/*", middlewares: portalCustomer },
 ] })

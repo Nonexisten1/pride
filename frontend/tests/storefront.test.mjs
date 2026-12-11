@@ -40,16 +40,17 @@ mock.module("../src/app/home-map", () => ({ HomeMap: () => null }))
 
 const { default: Account } = await import("../src/app/account/page")
 const { default: Catalog } = await import("../src/app/catalog/page")
-const { AddLine, OrderDraft } = await import("../src/app/catalog/draft")
+const { OrderDraft } = await import("../src/app/catalog/draft")
 const { default: Home } = await import("../src/app/page")
 const { default: Layout } = await import("../src/app/layout")
 const { default: Orders } = await import("../src/app/orders/page")
+const { Pagination } = await import("../src/app/pagination")
+const { OrderDetails } = await import("../src/app/orders/details")
 const { PrideSite } = await import("../src/app/pride-site")
 const { default: Products } = await import("../src/app/products/page")
 const { default: ProductPage } = await import("../src/app/products/[handle]/page")
 const { ProductDetails } = await import("../src/app/products/[handle]/product-details")
 const { orderDraftKeys } = await import("../src/lib/order-draft-key")
-const { placeOrder } = await import("../src/app/order-actions")
 
 const company = { company_name: "Мастерская", company_location: "Пенза" }
 const profile = { company, email: "buyer@example.test", member_id: "pcm_buyer" }
@@ -60,8 +61,8 @@ const product = {
   description: "Для посуды",
   images: [{ url: "https://example.test/first.png", alt: null }, { url: "https://example.test/second.png", alt: "Второй ракурс" }],
   variants: [
-    { id: "v1", title: "Синяя", sku: "BLUE", items_per_pack: 2, items_per_box: 10 },
-    { id: "v2", title: "Белая", sku: "WHITE", items_per_pack: 3, items_per_box: 12 },
+    { id: "v1", title: "Синяя", sku: "BLUE", items_per_pack: 2, packs_per_box: 5, items_per_box: 10 },
+    { id: "v2", title: "Белая", sku: "WHITE", items_per_pack: 3, packs_per_box: 40, items_per_box: 120 },
   ],
 }
 const productPath = "/portal/public-catalog?handle=%D0%B3%D1%83%D0%B1%D0%BA%D0%B0&limit=1"
@@ -116,6 +117,11 @@ test("the public header routes visitors, buyers, managers and administrators by 
   async function accountLink() {
     document.body.innerHTML = await renderSite(home)
     const link = document.querySelector(".pride-account")
+    const cart = document.querySelector('.pride-nav a[href="/cart"]')
+    if (link.getAttribute("href") === "/account") {
+      assert.equal(cart?.textContent, "Корзина")
+      assert.equal(cart.nextElementSibling, link)
+    } else assert.equal(cart, null)
     return [link.getAttribute("href"), link.textContent]
   }
   assert.deepEqual(await accountLink(), ["/login", "Личный кабинет"])
@@ -149,12 +155,17 @@ test("the account and order history show the buyer's orders and keep profile nav
   assert.match(account, /buyer@example\.test/)
   assert.match(account, /href="\/orders\/o1".*Ожидает решения по предложению/)
   assert.match(account, /href="\/chat"/)
+  assert.match(account, /href="\/products"/)
+  assert.match(account, /href="\/cart"/)
+  assert.match(account, /href="\/cart\?tab=history"/)
 
   respond("/portal/orders?limit=30&offset=0", { orders: [{ ...order, proposal: null }], count: 1 })
   const history = renderToStaticMarkup(await Orders({ searchParams: Promise.resolve({}) }))
   assert.match(history, /href="\/orders\/o1"/)
   assert.doesNotMatch(history, /Ожидает решения/)
-  assert.match(renderToStaticMarkup(Layout({ children: "Кабинет" })), /href="\/account"/)
+  assert.match(history, /href="\/products"/)
+  assert.match(history, /href="\/cart"/)
+  assert.match(renderToStaticMarkup(await Layout({ children: "Кабинет" })), /href="\/account"/)
 
   respond("/portal/orders?limit=5", { orders: [] })
   assert.match(renderToStaticMarkup(await Account()), /У компании пока нет заявок/)
@@ -165,6 +176,129 @@ test("the account and order history show the buyer's orders and keep profile nav
   respond("/portal/orders?limit=5", { orders: [] })
   respond("/portal/me", {}, 401)
   await assert.rejects(Account, /redirect \/login/)
+})
+
+const openLegacyCatalog = async (page = "1") => Catalog({ searchParams: Promise.resolve({ page }) })
+const privateProduct = {
+  id: product.id, handle: product.handle, title: product.title, description: product.description, thumbnail: null,
+  variants: [{ id: "v1", title: "Синяя", sku: "BLUE", unit_amount_kopecks: 45000 }],
+}
+const legacyFirst = "/portal/catalog?limit=30&offset=0"
+const legacySecond = "/portal/catalog?limit=30&offset=30"
+const publicFirst = "/portal/public-catalog?limit=100&offset=0"
+const publicSecond = "/portal/public-catalog?limit=100&offset=100"
+
+function legacyPage(path, products, count) {
+  respond(path, { products, count, currency_code: "rub", limit: 30, offset: path === legacyFirst ? 0 : 30 })
+}
+
+test("the old catalog redirects guests without comparing the catalogs", async () => {
+  await assert.rejects(() => openLegacyCatalog("2"), /redirect \/products/)
+  assert.equal(requests.length, 0)
+})
+
+test("the old catalog redirects buyers when later public pages cover all orderable variants", async () => {
+  cookies.set("pride_customer", "buyer")
+  legacyPage(legacyFirst, [privateProduct], 31)
+  legacyPage(legacySecond, [{ ...privateProduct, id: "p2", variants: [
+    { id: "not-orderable", title: "Без цены", sku: null, unit_amount_kopecks: null },
+    { id: "v2", title: "Белая", sku: "WHITE", unit_amount_kopecks: 0 },
+  ] }], 31)
+  respond(publicFirst, { products: [], next_offset: 100 })
+  respond(publicSecond, { products: [
+    { ...product, variants: [product.variants[0]] },
+    { ...product, id: "p2", handle: "white", variants: [product.variants[1]] },
+  ], next_offset: null })
+  await assert.rejects(() => openLegacyCatalog(), /redirect \/products/)
+  assert.deepEqual(requests.map(([path]) => path).sort(), [legacyFirst, legacySecond, publicFirst, publicSecond].sort())
+  assert.ok(requests.filter(([path]) => path.startsWith("/portal/public-catalog")).every(([, token]) => token === undefined))
+  assert.ok(globalThis.fetch.mock.calls.every(([, options]) => options.method === "GET"))
+})
+
+test("the old catalog keeps a later orderable variant with no exact public ID available in the current draft", async () => {
+  cookies.set("pride_customer", "buyer")
+  legacyPage(legacyFirst, [privateProduct], 31)
+  legacyPage(legacySecond, [{ ...privateProduct, variants: [
+    { ...privateProduct.variants[0], id: "v1-legacy", title: "Синяя (другая фасовка)", unit_amount_kopecks: 0 },
+    { id: "not-orderable", title: "Без цены", sku: null, unit_amount_kopecks: null },
+  ] }], 31)
+  respond(publicFirst, { products: [product], next_offset: null })
+  respond("/portal/me", profile)
+  const fallback = await openLegacyCatalog("2")
+  const html = renderToStaticMarkup(fallback)
+  assert.match(html, /Синяя \(другая фасовка\)/)
+  assert.match(html, /Недоступно для заказа/)
+  assert.match(html, /href="\/products"/)
+  assert.match(html, /href="\/catalog\?page=1"/)
+  assert.match(html, /Заявка на заказ/)
+  assert.equal(requests.filter(([path]) => path === legacySecond).length, 1)
+
+  respond("/portal/cart", { cart: { revision: "initial", items: [{
+    variant_id: "v1-legacy", product_title: "Губка", variant_title: "Синяя (другая фасовка)",
+    unit_amount_kopecks: 0, quantity: 2,
+  }] } })
+  root = createRoot(document.body)
+  await act(() => root.render(fallback))
+  const addButtons = [...document.querySelectorAll('button[aria-label^="Добавить:"]')]
+  assert.deepEqual(addButtons.map(button => button.getAttribute("aria-label")), ["Добавить: Губка · Синяя (другая фасовка)"])
+  assert.equal(addButtons[0].disabled, false)
+  assert.match(addButtons[0].textContent, /В заявке 2/)
+  assert.ok(requests.some(([path, token]) => path === "/portal/cart" && token === "Bearer buyer"))
+})
+
+test("a rejected buyer session cannot open the old catalog", async () => {
+  cookies.set("pride_customer", "expired")
+  respond(legacyFirst, {}, 403)
+  await assert.rejects(() => openLegacyCatalog(), /redirect \/products/)
+  assert.deepEqual(requests, [[legacyFirst, "Bearer expired"]])
+})
+
+test("pagination changes only the page query parameter", () => {
+  document.body.innerHTML = renderToStaticMarkup(createElement(Pagination, {
+    path: "/cart?tab=history&page=2", count: 100, offset: 30, label: "Страницы заявок",
+  }))
+  const links = [...document.querySelectorAll("nav a")]
+  assert.deepEqual(links.map(link => link.getAttribute("href")), ["/cart?tab=history&page=1", "/cart?tab=history&page=3"])
+})
+
+test("the cart requires an active buyer and verifies membership before displaying either tab", async () => {
+  const { default: Cart } = await import("../src/app/cart/page")
+  const open = async search => renderToStaticMarkup(await Cart({ searchParams: Promise.resolve(search) }))
+  await assert.rejects(() => open({}), /redirect \/login/)
+  assert.equal(requests.length, 0)
+  cookies.set("pride_customer", "buyer")
+  respond("/portal/me", {}, 403)
+  await assert.rejects(() => open({ tab: "history" }), /redirect \/login/)
+  respond("/portal/me", {}, 500)
+  await assert.rejects(() => open({}), /Portal returned 500/)
+  respond("/portal/me", profile)
+  document.body.innerHTML = await open({ tab: ["history", "history"] })
+  assert.equal(document.querySelector('nav [aria-current="page"]').getAttribute("href"), "/cart")
+  assert.match(document.body.textContent, /Заявка на заказ/)
+  assert.deepEqual(requests.map(([path]) => path), ["/portal/me", "/portal/me", "/portal/me"])
+})
+
+test("cart history shows pending company orders and keeps the history tab when paging", async () => {
+  const { default: Cart } = await import("../src/app/cart/page")
+  const open = async search => renderToStaticMarkup(await Cart({ searchParams: Promise.resolve(search) }))
+  cookies.set("pride_customer", "buyer")
+  respond("/portal/me", profile)
+  respond("/portal/orders?limit=30&offset=0", { orders: [], count: 0 })
+  assert.match(await open({ tab: "history" }), /У компании пока нет заявок/)
+  respond("/portal/orders?limit=30&offset=30", {
+    orders: [{ ...order, status_label: "Заявка отправлена", proposal: null }], count: 70,
+  })
+  document.body.innerHTML = await open({ tab: "history", page: "2" })
+  assert.equal(document.querySelector('nav [aria-current="page"]').getAttribute("href"), "/cart?tab=history")
+  assert.equal(document.querySelector('a[href="/orders/o1"]').textContent, "Заявка o1")
+  assert.match(document.body.textContent, /Заявка отправлена/)
+  assert.doesNotMatch(document.body.textContent, /Заявка на заказ/)
+  const links = [...document.querySelectorAll('nav[aria-label="Страницы заявок"] a')]
+  assert.deepEqual(links.map(link => link.getAttribute("href")), ["/cart?tab=history&page=1", "/cart?tab=history&page=3"])
+  respond("/portal/orders?limit=30&offset=60", { orders: [], count: 1 })
+  assert.match(await open({ tab: "history", page: "3" }), /На этой странице заявок нет/)
+  respond("/portal/orders?limit=30&offset=0", {}, 401)
+  await assert.rejects(() => open({ tab: "history" }), /redirect \/login/)
 })
 
 test("the storefront lists, sorts and filters products across catalog pages", async () => {
@@ -212,7 +346,7 @@ test("the storefront lists, sorts and filters products across catalog pages", as
   assert.equal(document.querySelector('.pride-product-breadcrumbs [aria-current="page"]').textContent, "Все товары")
 })
 
-test("the product page keeps prices private and adds only approved catalog variants to the draft", async () => {
+test("the product page keeps prices private and offers only approved catalog variants", async () => {
   const page = (handle = product.handle) => ProductPage({ params: Promise.resolve({ handle }) })
   await assert.rejects(() => page(""), /not found/)
   await assert.rejects(() => page("x".repeat(201)), /not found/)
@@ -240,22 +374,26 @@ test("the product page keeps prices private and adds only approved catalog varia
   assert.match(buyer, /В корзину: Губка · Синяя/)
   assert.doesNotMatch(buyer, /Регистрация/)
 
-  respond("/portal/catalog?limit=30&offset=0", { products: [], count: 0 })
-  assert.match(renderToStaticMarkup(await Catalog({ searchParams: Promise.resolve({}) })), /Заявка на заказ/)
   assert.match(orderDraftKeys("buyer", "token").legacyKey, /^pride-draft:[a-f0-9]{64}$/)
   assert.equal(orderDraftKeys("buyer", "old").storageKey, orderDraftKeys("buyer", "new").storageKey)
   assert.notEqual(orderDraftKeys("buyer", "token").storageKey, orderDraftKeys("other", "token").storageKey)
 })
 
-test("the gallery and variant selection update the image and the line added to the draft", async () => {
+test("the gallery and variant selection show the current packaging, photo and box price", async () => {
   root = createRoot(document.body)
-  const { storageKey } = orderDraftKeys("buyer", "token")
+  const token = "buyer"
+  cookies.set("pride_customer", token)
+  respond("/portal/me", profile)
+  respond("/portal/cart", { cart: { revision: "initial", items: [] } })
+  const { storageKey } = orderDraftKeys(profile.member_id, token)
   const render = (details, prices) => act(() => root.render(createElement(OrderDraft, {
     storageKey, summaryAfterProducts: true,
   }, createElement(ProductDetails, { product: details, prices }))))
   await render(product, { v1: null, v2: 45000 })
-  assert.equal(document.querySelector("#order-draft"), null)
   assert.match(document.body.textContent, /Недоступно для заказа/)
+  const packaging = () => [...document.querySelectorAll(".pride-product-specs dl > div")]
+    .slice(0, 2).map(row => [row.querySelector("dt").textContent, row.querySelector("dd").textContent])
+  assert.deepEqual(packaging(), [["Губок в пачке:", "2"], ["Пачек в коробке:", "5"]])
   assert.equal(document.querySelector(".pride-product-detail-photo img").alt, "Губка")
   await act(() => document.querySelector('[aria-label="Второй ракурс"]').click())
   assert.equal(document.querySelector(".pride-product-detail-photo img").alt, "Второй ракурс")
@@ -265,13 +403,9 @@ test("the gallery and variant selection update the image and the line added to t
     select.dispatchEvent(new window.Event("change", { bubbles: true }))
   })
   assert.match(document.querySelector(".pride-product-specs").textContent, /WHITE/)
-  await act(() => document.querySelector("button.pride-product-order").click())
-  await act(() => document.querySelector("button.pride-product-order").click())
-  assert.match(document.querySelector("#order-draft").textContent, /Губка · Белая/)
-  assert.deepEqual(JSON.parse(window.localStorage.getItem(storageKey)).items.map(item => [item.variant_id, item.quantity]), [["v2", 2]])
-  await act(() => document.querySelector('button[aria-label^="Убрать"]').click())
-  assert.equal(window.localStorage.getItem(storageKey), null)
-  assert.equal(document.querySelector("#order-draft"), null)
+  assert.deepEqual(packaging(), [["Губок в пачке:", "3"], ["Пачек в коробке:", "40"]])
+  assert.match(document.querySelector(".pride-product-price").textContent, /450.*за коробку/)
+  assert.equal(document.querySelector("button.pride-product-order").getAttribute("aria-label"), "В корзину: Губка · Белая")
 
   await render({ ...product, variants: product.variants.slice(0, 1), images: product.images.slice(0, 1), description: null }, null)
   assert.equal(document.querySelector("select"), null)
@@ -279,20 +413,22 @@ test("the gallery and variant selection update the image and the line added to t
   assert.equal(document.querySelector("a.pride-product-order").getAttribute("href"), "/apply")
 })
 
-test("the portal draft retains its original button and prevents quantities above the limit", async () => {
-  const line = { variant_id: "v1", variant_title: "Синяя", product_title: "Губка", unit_amount_kopecks: 45000, quantity: 10000 }
-  window.sessionStorage.setItem("old-session", JSON.stringify({ id: "d1", items: [line] }))
-  root = createRoot(document.body)
-  await act(() => root.render(createElement(OrderDraft, { storageKey: "draft", legacyKey: "old-session" }, createElement(AddLine, { line }))))
-  const add = document.querySelector('button[aria-label^="Добавить"]')
-  assert.equal(add.className, "secondary")
-  assert.equal(add.disabled, true)
-  assert.equal(window.sessionStorage.getItem("old-session"), null)
-  assert.equal(JSON.parse(window.localStorage.getItem("draft")).items[0].quantity, 10000)
-  assert.equal(document.body.firstElementChild.id, "order-draft")
+test("order details show ordered and proposed boxes with their server prices", () => {
+  const ordered = { variant_id: "v1", product_title: "Губка", variant_title: "Синяя", quantity: 2, unit_amount_kopecks: 45000 }
+  const proposed = { ...ordered, variant_id: "v2", variant_title: "Белая", quantity: 1, unit_amount_kopecks: 62000 }
+  document.body.innerHTML = renderToStaticMarkup(createElement(OrderDetails, {
+    order: { ...order, effective_items: [ordered], effective_total_kopecks: 90000,
+      proposal: { status: "pending", items: [proposed], total_kopecks: 62000 } },
+    messages: [{ id: "m1", created_at: order.created_at, author_email: "staff@example.test", text: "Предложение отправлено" }],
+  }))
+  const lines = [...document.querySelectorAll("section ul li span:nth-child(2)")]
+  assert.equal(lines.length, 2)
+  assert.match(lines[0].textContent, /^Коробок: 2 · 450,00\s*₽ за коробку$/)
+  assert.match(lines[1].textContent, /^Коробок: 1 · 620,00\s*₽ за коробку$/)
+  assert.match(document.querySelector("section p").textContent, /Итого 900/)
 })
 
-test("color swatches open the first photo specific to the color and select its order line", async () => {
+test("color swatches open the first photo specific to the color and select its variant", async () => {
   const blue = { url: "https://example.test/blue.png", alt: "Синяя губка" }
   const blueSide = { url: "https://example.test/blue-side.png", alt: "Синяя губка сбоку" }
   const white = { url: "https://example.test/white.png", alt: "Белая губка" }
@@ -303,7 +439,12 @@ test("color swatches open the first photo specific to the color and select its o
     { ...product.variants[0], id: "v3", color: { id: "red", label: "Красный", hex: null } },
   ] }
   root = createRoot(document.body)
-  await act(() => root.render(createElement(OrderDraft, { storageKey: "colors" },
+  const token = "buyer"
+  cookies.set("pride_customer", token)
+  respond("/portal/me", profile)
+  respond("/portal/cart", { cart: { revision: "initial", items: [] } })
+  const { storageKey } = orderDraftKeys(profile.member_id, token)
+  await act(() => root.render(createElement(OrderDraft, { storageKey },
     createElement(ProductDetails, { product: details, prices: { v1: 45000, v2: 62000 } }))))
 
   const click = label => act(() => document.querySelector(`button[aria-label="${label}"]`).click())
@@ -323,8 +464,7 @@ test("color swatches open the first photo specific to the color and select its o
   expectPhoto(white.url)
   assert.match(document.querySelector(".pride-product-price").textContent, /620/)
   assert.match(document.querySelector(".pride-product-specs").textContent, /WHITE.*Белый/)
-  await act(() => document.querySelector("button.pride-product-order").click())
-  assert.equal(JSON.parse(window.localStorage.getItem("colors")).items[0].variant_id, "v2")
+  assert.equal(document.querySelector("button.pride-product-order").getAttribute("aria-label"), "В корзину: Губка · Белая")
 
   await click("Красный")
   expectPhoto(common.url)
@@ -336,29 +476,129 @@ test("color swatches open the first photo specific to the color and select its o
   expectPhoto(common.url)
 })
 
-test("legacy carts in different tabs retain distinct items without duplicating copied quantities", async () => {
-  const line = { variant_id: "v1", variant_title: "Синяя", product_title: "Губка", unit_amount_kopecks: 45000, quantity: 2 }
-  const other = { ...line, variant_id: "v2", variant_title: "Белая", quantity: 1 }
-  window.localStorage.setItem("draft", JSON.stringify({ id: "first-tab", items: [line] }))
-  window.sessionStorage.setItem("old-session", JSON.stringify({ id: "second-tab", items: [{ ...line, quantity: 3 }, other] }))
-  root = createRoot(document.body)
-  await act(() => root.render(createElement(OrderDraft, { storageKey: "draft", legacyKey: "old-session" })))
-  const { id, items } = JSON.parse(window.localStorage.getItem("draft"))
-  assert.notEqual(id, "first-tab")
-  assert.deepEqual(items.map(item => [item.variant_id, item.quantity]), [["v1", 3], ["v2", 1]])
-  assert.equal(window.sessionStorage.getItem("old-session"), null)
+const favoritesKey = "pride-guest-favorites"
+
+async function favoritesCatalog() {
+  const { FavoritesCatalog } = await import("../src/app/products/favorites-catalog")
+  return createElement(FavoritesCatalog, {
+    cards: [product, { ...product, id: "p2", title: "Салфетка", handle: "cloth" }].map(item => ({
+      id: item.id, title: item.title, handle: item.handle,
+      view: createElement("a", { href: `/products/${item.handle}` }, item.title),
+    })),
+  })
+}
+
+async function renderFavorites(children) {
+  const { default: CurrentLayout } = await import("../src/app/layout")
+  const layout = await CurrentLayout({ children })
+  const main = layout.props.children.props.children.find(child => child.type === "main")
+  root ??= createRoot(document.body)
+  await act(() => root.render(main.props.children))
+}
+
+const heart = (id = product.handle) => document.querySelector(`[data-product-handle="${id}"] .pride-product-favorite`)
+const filterFavorites = () => document.querySelector(".pride-favorites-filter")
+
+test("guests mark whole products without navigating, filter them, and keep the list after reopening", async () => {
+  const catalog = await favoritesCatalog()
+  await renderFavorites(catalog)
+  assert.equal(heart().closest("a"), null)
+  assert.match(heart().getAttribute("aria-label"), /Губка/)
+  assert.equal(heart().getAttribute("aria-pressed"), "false")
+  await act(() => heart().click())
+  assert.equal(heart().getAttribute("aria-pressed"), "true")
+  assert.deepEqual(JSON.parse(localStorage.getItem(favoritesKey)), ["p1"])
+  await act(() => filterFavorites().click())
+  assert.equal(filterFavorites().getAttribute("aria-pressed"), "true")
+  assert.equal(heart("cloth"), null)
+  await act(() => root.render(null))
+  await renderFavorites(catalog)
+  assert.equal(heart().getAttribute("aria-pressed"), "true")
+  await act(() => filterFavorites().click())
+  await act(() => heart().click())
+  assert.equal(heart(), null)
+  assert.match(document.body.textContent, /Нет товаров в избранном/)
+  assert.equal(localStorage.getItem(favoritesKey), null)
 })
 
-test("an order draft from a different buyer does not create an order after a session change", async () => {
-  const form = new FormData()
-  form.set("draft", JSON.stringify({ request_id: "draft-id", items: [{ variant_id: "v1", quantity: 1 }] }))
-  cookies.set("pride_customer", "other-session")
-  respond("/portal/me", { ...profile, member_id: "pcm_other" })
-  const { storageKey } = orderDraftKeys(profile.member_id, "old-session")
-  assert.match((await placeOrder(storageKey, {}, form)).error, /Обновите страницу/)
-  assert.deepEqual(requests, [["/portal/me", "Bearer other-session"]])
+test("the layout imports after sign-in, retries failures, and signs out without exposing account favorites", async () => {
+  const catalog = await favoritesCatalog()
+  const bodies = []
+  const token = "buyer"
+  const expected = ["p2", "p1"]
+  localStorage.setItem(favoritesKey, JSON.stringify(["p1", "p1", null, "invalid id"]))
+  await renderFavorites("Гостевая домашняя страница")
+  assert.equal(requests.length, 0)
 
-  const { storageKey: currentKey } = orderDraftKeys("pcm_other", "other-session")
-  respond("/portal/orders", { order })
-  assert.deepEqual(await placeOrder(currentKey, {}, form), { orderId: order.id })
+  let apiStatus = 503
+  globalThis.fetch = mock(async (target, options) => {
+    assert.equal(new URL(target).pathname, "/portal/favorites")
+    assert.equal(options.headers.Authorization, `Bearer ${token}`)
+    bodies.push(options.body ? JSON.parse(options.body) : null)
+    return Response.json({ product_ids: expected }, { status: apiStatus })
+  })
+  cookies.set("pride_customer", token)
+  await renderFavorites("Кабинет")
+  assert.deepEqual(bodies, [{ operation: "merge", product_ids: ["p1"] }])
+  assert.notEqual(localStorage.getItem(favoritesKey), null)
+  await renderFavorites(catalog)
+  assert.equal(heart().disabled, true)
+  assert.match(document.querySelector('[role="status"]').textContent, /Не удалось/)
+
+  apiStatus = 200
+  const retry = [...document.querySelectorAll("button")].find(button => button.textContent === "Повторить")
+  await act(() => retry.click())
+  assert.deepEqual(bodies[1], bodies[0])
+  assert.equal(localStorage.getItem(favoritesKey), null)
+  assert.equal(heart().getAttribute("aria-pressed"), "true")
+  assert.equal(heart("cloth").getAttribute("aria-pressed"), "true")
+
+  await act(() => heart().click())
+  assert.deepEqual(bodies[2], { operation: "set", product_id: "p1", favorite: false })
+  assert.equal(localStorage.getItem(favoritesKey), null)
+  cookies.delete("pride_customer")
+  await renderFavorites(catalog)
+  assert.equal(heart().getAttribute("aria-pressed"), "false")
+  assert.equal(heart("cloth").getAttribute("aria-pressed"), "false")
+})
+
+test("favorites retry preserves unconfirmed guest marks and reconciles another tab on focus", async () => {
+  const catalog = await favoritesCatalog()
+  await renderFavorites(catalog)
+  localStorage.setItem(favoritesKey, '["p1"]')
+  await act(() => window.dispatchEvent(new window.StorageEvent("storage", { key: favoritesKey })))
+  assert.equal(heart().getAttribute("aria-pressed"), "true")
+
+  const snapshots = []
+  globalThis.fetch = mock(async (_target, options) => {
+    const body = JSON.parse(options.body)
+    snapshots.push(body.product_ids)
+    if (snapshots.length === 1) return Response.json({ product_ids: [] })
+    if (snapshots.length === 2) localStorage.setItem(favoritesKey, '["p1","p2"]')
+    return Response.json({ product_ids: body.product_ids })
+  })
+  cookies.set("pride_customer", "buyer")
+  await renderFavorites(catalog)
+  assert.equal(localStorage.getItem(favoritesKey), '["p1"]')
+  assert.equal(heart().disabled, true)
+  await act(() => window.dispatchEvent(new window.Event("focus")))
+  assert.equal(localStorage.getItem(favoritesKey), '["p2"]')
+  assert.equal(heart().getAttribute("aria-pressed"), "true")
+  assert.equal(heart("cloth").getAttribute("aria-pressed"), "false")
+  assert.deepEqual(snapshots, [["p1"], ["p1"]])
+})
+
+test("a stale signed-in tab cannot write favorites to a different customer session", async () => {
+  const catalog = await favoritesCatalog()
+  cookies.set("pride_customer", "original-buyer")
+  respond("/portal/favorites", { product_ids: ["p1"] })
+  await renderFavorites(catalog)
+  assert.equal(heart().getAttribute("aria-pressed"), "true")
+  assert.deepEqual(requests, [["/portal/favorites", "Bearer original-buyer"]])
+  cookies.set("pride_customer", "another-buyer")
+  await act(() => heart().click())
+  assert.equal(requests.length, 1)
+  assert.equal(localStorage.getItem(favoritesKey), null)
+  assert.equal(heart().getAttribute("aria-pressed"), "false")
+  assert.match(document.querySelector('[role="status"]').textContent, /Не удалось/)
 })

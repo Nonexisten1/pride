@@ -80,7 +80,7 @@ html:is([data-pride-catalog-motion], :active-view-transition-type(pride-catalog-
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
 }
-.pride-nav :is(.pride-nav-contacts, .pride-account) {
+.pride-nav :is(.pride-nav-contacts, .pride-nav-cart, .pride-account) {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -88,9 +88,12 @@ html:is([data-pride-catalog-motion], :active-view-transition-type(pride-catalog-
   min-height: 38px;
   padding: 5px 9px;
 }
-.pride-nav :is(.pride-nav-contacts, .pride-account) img { flex: none; }
+.pride-nav :is(.pride-nav-contacts, .pride-nav-cart, .pride-account) img { flex: none; }
 .pride-nav-contacts { justify-self: start; font: 18px var(--home-playfair), serif; text-transform: uppercase; }
-.pride-account { justify-self: end; font-size: 14px; }
+.pride-nav-account-links { display: flex; justify-content: flex-end; align-items: center; gap: 8px; min-width: 0; }
+.pride-nav-cart { flex: none; }
+.pride-nav :is(.pride-nav-cart, .pride-account) { font-size: 14px; }
+.pride-account { min-width: 0; }
 .pride-account-text { display: grid; min-width: 0; text-align: right; line-height: 1.15; overflow-wrap: anywhere; }
 .pride-account-text strong {
   display: -webkit-box;
@@ -338,7 +341,9 @@ html:is([data-pride-catalog-motion], :active-view-transition-type(pride-catalog-
 }
 @media (max-width: 720px) {
   .pride-wrap { width: calc(100% - 32px); }
-  .pride-nav :is(.pride-nav-contacts, .pride-account) { font-size: 12px; gap: 5px; padding-inline: 6px; }
+  .pride-nav :is(.pride-nav-contacts, .pride-nav-cart, .pride-account) { font-size: 12px; gap: 5px; padding-inline: 6px; }
+  .pride-nav-account-links { flex-direction: column; align-items: flex-end; gap: 3px; }
+  .pride-nav :is(.pride-nav-cart, .pride-account) { min-height: 34px; }
   .pride-account-text strong { display: block; white-space: nowrap; text-overflow: ellipsis; }
   .pride-account img { width: 20px; height: 20px; }
   .pride-nav-logo { width: 56px; }
