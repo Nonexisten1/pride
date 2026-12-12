@@ -13,7 +13,7 @@ test('digest groups unread messages and honors cooldown, full reading and manual
   await db.schema.createSchema(schema)
   t.after(async () => { await db.raw('drop schema ?? cascade', [schema]); await db.destroy() })
   await db.raw(`create table portal_chat_message(id text primary key, request_id text, company_id text default 'c', order_id text, actor_id text default 'staff', sender_type text default 'manager',
-    text text, created_at timestamptz default now(), attachment_name text, attachment_data text, deleted_at timestamptz);
+    text text, created_at timestamptz default now(), attachment_name text, attachment_data text, private_files jsonb, deleted_at timestamptz);
     create table portal_chat_read(actor_id text, message_id text);
     create table portal_order_request(id text, company_id text, author_id text);
     create table portal_company(id text, status text, deleted_at timestamptz);

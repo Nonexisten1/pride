@@ -34,3 +34,16 @@ test("downloads the requested attachment from Medusa with the buyer session", as
     fetchMock.mockRestore()
   }
 })
+
+test('a buyer downloads the selected document by index and cannot pass an arbitrary key', async () => {
+  const fetchMock = spyOn(globalThis, 'fetch').mockResolvedValue(new Response('doc', { headers: {
+    'Content-Type':'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    'Content-Disposition':'attachment; filename="file.docx"',
+  } }))
+  try {
+    const url = 'http://frontend.test/chat/attachments?message_id=pcm_a1&index='
+    assert.equal((await GET(new Request(url+'../secret'))).status,400)
+    assert.equal((await GET(new Request(url+'2'))).status,200)
+    assert.equal(new URL(fetchMock.mock.calls[0][0]).searchParams.get('index'),'2')
+  } finally { fetchMock.mockRestore() }
+})

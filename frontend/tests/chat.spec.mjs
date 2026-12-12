@@ -17,11 +17,13 @@ test("another manager downloads the XLSX uploaded by the buyer", async ({ page: 
 
   await signIn(buyer, "/login", approvedBuyer.email, approvedBuyer.password)
   await buyer.getByRole("link", { name: "Переписка компании" }).click()
-  await buyer.getByLabel("Вложение").setInputFiles({
+  const word = await readFile(new URL("../../backend/tests/fixtures/chat.docx", import.meta.url))
+  const second = `chat-${randomUUID()}.docx`
+  await buyer.getByLabel("Вложение").setInputFiles([{
     name: filename,
     mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     buffer: workbook,
-  })
+  }, {name: second, mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", buffer: word}])
   await buyer.getByRole("button", { name: "Отправить", exact: true }).click()
   await expect(buyer.getByRole("link", { name: attachmentName, exact: true })).toBeVisible()
 
@@ -40,6 +42,11 @@ test("another manager downloads the XLSX uploaded by the buyer", async ({ page: 
     ])
     expect(download.suggestedFilename()).toBe(filename)
     expect(await readFile(await download.path())).toEqual(workbook)
+    const [document] = await Promise.all([
+      manager.waitForEvent("download"),
+      manager.getByRole("link", { name: `Скачать ${second}`, exact: true }).click(),
+    ])
+    expect(await readFile(await document.path())).toEqual(word)
   } finally {
     await manager.close()
   }

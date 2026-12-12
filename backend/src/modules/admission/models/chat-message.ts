@@ -11,6 +11,7 @@ export default model.define("portal_chat_message", {
   copy_to: model.json().nullable(),
   attachment_name: model.text().nullable(),
   attachment_size: model.number().nullable(),
+  private_files: model.json().nullable(),
   attachment_data: model.text().nullable(),
 }).indexes([
   { on: ["company_id", "sender_type", "actor_id", "request_id"], unique: true },

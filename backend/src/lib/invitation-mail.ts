@@ -1,3 +1,5 @@
+import { join } from "node:path"
+import { loadPrivateFile, type AttachmentSet } from "./private-files"
 import { z } from "@medusajs/framework/zod"
 import { createTransport } from "nodemailer"
 import { smtpConfig } from "./smtp-config"
@@ -69,17 +71,34 @@ export async function sendEventMail(task: EventTask, env: NodeJS.ProcessEnv) {
 
 type ChatTask = {
   email: string; event: "digest" | "copy"
-  entries: { text: string; attachment_name: string | null; attachment_data: string | null }[]
+  entries: { text: string; attachment_name: string | null; attachment_data: string | null; private_files?: AttachmentSet | null }[]
 }
 
 export async function sendChatMail({ email, event, entries }: ChatTask, env: NodeJS.ProcessEnv) {
   const title = event === "copy" ? "Копия сообщения менеджера" : "Непрочитанные сообщения"
-  const text = entries.map(row => [row.text, row.attachment_name].filter(Boolean).join("\n")).join("\n\n")
+  const attachments: { filename: string; content: Buffer }[] = []
+  const lines: string[] = []
+  for (const row of entries) {
+    const files = row.private_files?.items
+    const names = files ? files.map(file => file.filename) : [row.attachment_name]
+    lines.push([row.text, ...names].filter(Boolean).join("\n"))
+    if (event !== "copy") continue
+    if (files) {
+      const root = env.PRIVATE_FILES_ROOT || join(process.cwd(), ".private-files")
+      try {
+        for (const file of files) attachments.push({ filename: file.filename, content: await loadPrivateFile(root, file) })
+      } catch (cause) {
+        throw Object.assign(new Error("Private attachment unavailable"), { cause, code: "EPRIVATEFILE" })
+      }
+    } else if (row.attachment_name && row.attachment_data) {
+      attachments.push({ filename: row.attachment_name, content: Buffer.from(row.attachment_data, "base64") })
+    }
+  }
+  const text = lines.join("\n\n")
   const safe = text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
   return sendPortalMail(email, env, `Pride: ${title}`, {
     text, html: `<h1>${title}</h1><p>${safe.replaceAll("\n", "<br>")}</p>`,
-    attachments: event === "digest" ? [] : entries.flatMap(row => row.attachment_name && row.attachment_data
-      ? [{ filename: row.attachment_name, content: Buffer.from(row.attachment_data, "base64") }] : []),
+    attachments,
   })
 }
 
