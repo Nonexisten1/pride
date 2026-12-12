@@ -58,3 +58,14 @@ test('filters bind email and repeat policy applies to both list and guarded upda
   assert.ok(calls[2].bindings.includes('failed'))
   assert.ok(!calls[2].bindings.includes('invitation'))
 })
+
+test('recovery pause prevents both retention and retry before database access', async t => {
+  const previous = process.env.EMAIL_RECOVERY_PAUSED
+  t.after(() => {
+    if (previous === undefined) delete process.env.EMAIL_RECOVERY_PAUSED
+    else process.env.EMAIL_RECOVERY_PAUSED = previous
+  })
+  process.env.EMAIL_RECOVERY_PAUSED = 'true'
+  await expire({ resolve: () => assert.fail('database accessed during recovery') })
+  assert.equal(await retryMail({ transaction: () => assert.fail('retry during recovery') }, 'task'), false)
+})
