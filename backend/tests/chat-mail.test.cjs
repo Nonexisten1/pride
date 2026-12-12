@@ -23,9 +23,9 @@ test('only the worker holding the transaction lock schedules digests', async () 
 
 test('chat migrations enforce unique reads and per-recipient delivery identities', async () => {
   const statements = []
-  for (const id of ['20261212170000', '20261212180000']) {
-    const name = 'Migration' + id
-    const migration = require(`../src/modules/admission/migrations/${name}.ts`)[name]
+  const { Migration20261212170000 } = require('../src/modules/admission/migrations/Migration20261212170000.ts')
+  const { Migration20261212180000 } = require('../src/modules/admission/migrations/Migration20261212180000.ts')
+  for (const migration of [Migration20261212170000, Migration20261212180000]) {
     await migration.prototype.up.call({ addSql: sql => statements.push(sql) })
   }
   assert.match(statements.join('\n'), /primary key\(actor_id, message_id\)/)
