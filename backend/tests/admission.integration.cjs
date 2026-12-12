@@ -543,7 +543,8 @@ test("managers share admission, orders and chat while buyers are isolated by com
   const feed = await call(customerChat, { token: customer })
   assert.equal(feed.status, 200)
   assert.equal(feed.data.messages.filter(message => message.kind === "text").length, 2)
-  assert.deepEqual(feed.data.messages.find(message => message.id === photoMessage.id), { ...photoMessage, unread: false })
+  assert.deepEqual(feed.data.messages.find(message => message.id === photoMessage.id),
+    { ...photoMessage, attachments: [photoMessage.attachment], unread: false })
   assert.ok(!JSON.stringify(feed.data).includes(png))
   const filtered = customerChat + "?order_id=" + order.data.order.id
   const orderFeed = await call(filtered, { token: customer })
@@ -551,8 +552,10 @@ test("managers share admission, orders and chat while buyers are isolated by com
   const notices = ["submitted", "proposal", "accepted"].map(event => `${order.data.order.id}:${event}`)
   assert.equal(orderFeed.data.messages.length, 10)
   assert.ok(orderFeed.data.messages.filter(m => notices.includes(m.id)).every(m => m.sender_type === "system"))
-  assert.deepEqual(orderFeed.data.messages.find(message => message.id === screenshotMessage.id), { ...screenshotMessage, unread: true })
-  assert.deepEqual(orderFeed.data.messages.find(message => message.id === fileMessage.id), { ...fileMessage, unread: true })
+  assert.deepEqual(orderFeed.data.messages.find(message => message.id === screenshotMessage.id),
+    { ...screenshotMessage, attachments: [screenshotMessage.attachment], unread: true })
+  assert.deepEqual(orderFeed.data.messages.find(message => message.id === fileMessage.id),
+    { ...fileMessage, attachments: [fileMessage.attachment], unread: true })
   assert.deepEqual(new Set(orderFeed.data.messages.map(message => message.id)),
     new Set([...notices, ...messages.map(message => message.id), reply.data.message.id, fileMessage.id, screenshotMessage.id]))
   const page = await call(filtered + "&limit=2&offset=1", { token: customer })
