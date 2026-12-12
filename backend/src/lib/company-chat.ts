@@ -245,6 +245,10 @@ export async function downloadChatAttachment(req: MedusaRequest, res: MedusaResp
   const { message_id, index } = parse(downloadSchema, req.query)
   const [message] = await admission(req.scope).listChatMessages({ id: message_id, company_id: participant.company_id },
     { take: 1, select: ["attachment_name", "attachment_data", "private_files"] })
+  if (message && !staff && await portalDb(req.scope)("portal_obsolete_attachment")
+    .where({ message_id, attachment_index: index }).first()) {
+    throw new MedusaError(MedusaError.Types.NOT_FOUND, "Attachment not found")
+  }
   const stored = (message?.private_files as AttachmentSet | null)?.items[index]
   const name = stored?.filename ?? (index === 0 ? message?.attachment_name : null)
   const contentType = name && attachmentContentType(name)

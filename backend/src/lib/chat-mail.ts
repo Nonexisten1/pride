@@ -35,7 +35,7 @@ export async function copyMessage(db: Database, viewer: Viewer, id: string, reci
   await db.transaction(async trx => {
     const message = await trx("portal_chat_message").where({ id, company_id: viewer.company_id,
       actor_id: viewer.actor_id, sender_type: "manager", deleted_at: null }).forUpdate().first()
-    if (!message) throw forbidden()
+    if (!message || await trx("portal_obsolete_attachment").where({ message_id: id }).first()) throw forbidden()
     const buyers = await trx("portal_chat_audience").where({ company_id: viewer.company_id }).whereIn("owner_id", recipients)
     if (!buyers.length || buyers.length !== recipients.length) throw forbidden()
     for (const { owner_id, actor_id, email } of buyers) {
@@ -55,6 +55,7 @@ export async function chatMail(db: Database, task: { id: string; email: string }
     from portal_chat_delivery d join portal_chat_message m on m.id=d.message_id and m.deleted_at is null
     join portal_chat_audience a on a.owner_id=d.owner_id and a.actor_id=d.actor_id and a.email=?
     where d.delivery_id=? and (a.company_id=m.company_id or a.role='manager')
+    and (d.copy_request is null or not exists (select from portal_obsolete_attachment v where v.message_id=m.id))
     and (d.copy_request is not null or (
       exists (select from portal_chat_targets t where t.message_id=m.id and t.owner_id=d.owner_id)
       and not exists (select from portal_chat_read r where r.message_id=m.id and r.actor_id=d.actor_id)

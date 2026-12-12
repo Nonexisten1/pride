@@ -52,3 +52,32 @@ export async function prepareLetters(body: Letter, files: FilePart[], limit: num
   if (accepted) letters.push(accepted)
   return letters
 }
+
+type DocumentState = { version: number; cancelled: boolean }
+type Audience = { active: string[]; previous: string[]; selected: string[] }
+export type DocumentAction = "edit" | "replace" | "cancel" | "resend"
+
+export function canDownload(doc: DocumentState, version: number, staff: boolean) {
+  return version > 0 && version <= doc.version && (staff || (!doc.cancelled && doc.version === version))
+}
+
+export function planChange(doc: DocumentState, action: DocumentAction, audience: Audience) {
+  if (doc.cancelled) throw new Error("Document already cancelled")
+  const active = new Set(audience.active)
+  const recipients = new Set<string>()
+  if (action === "replace" || action === "cancel") {
+    for (const id of audience.previous) if (active.has(id)) recipients.add(id)
+  }
+  if (action === "replace" || action === "resend") {
+    for (const id of audience.selected) {
+      if (!active.has(id)) throw new Error("Invalid document recipient")
+      recipients.add(id)
+    }
+    if (!recipients.size) throw new Error("Choose a recipient")
+  }
+  return {
+    version: action === "replace" ? doc.version + 1 : doc.version,
+    cancelled: action === "cancel",
+    recipients: [...recipients],
+  }
+}
