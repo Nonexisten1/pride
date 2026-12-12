@@ -4,22 +4,6 @@ export const categories = ["Счёт на оплату", "Счёт-фактур�
   "Транспортная накладная", "Акт", "Договор", "Спецификация", "Коммерческое предложение",
   "Сертификат", "Другое"] as const
 
-export function suggestCategory(filename: string) {
-  const words = filename.toLowerCase().replaceAll("ё", "е").split(/[^а-я]+/u).filter(Boolean)
-  const candidates = new Set<string>()
-  for (const [index, word] of words.entries()) {
-    if (word === "счет") {
-      candidates.add(words[index + 1] === "фактура" ? "Счёт-фактура" : "Счёт на оплату")
-      continue
-    }
-    for (const category of categories.slice(2, -1)) {
-      const tokens = category.toLowerCase().split(" ")
-      if (tokens.every((token, offset) => words[index + offset] === token)) candidates.add(category)
-    }
-  }
-  return candidates.size === 1 ? [...candidates][0] : null
-}
-
 type FilePart = { filename: string; content: Buffer }
 type Letter = { from: string; to: string; subject: string; text: string; html?: string }
 

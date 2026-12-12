@@ -53,7 +53,7 @@ test('chat credit is per recipient and version; manual and edit actions do not e
   const sql = []
   await Migration20261212200000.prototype.up.call({addSql:s => sql.push(s)})
   for (const statement of sql) await db.raw(statement)
-  const { createDocument, changeDocument, documentMail } = require('../src/lib/documents.ts')
+  const { createDocument, changeDocument, documentMail, listDocuments, documentFile } = require('../src/lib/documents.ts')
   const actor = {company_id:'a',actor_id:'staff'}
   const input = {metadata:{category:'Акт'},selected:['first','second'], file:{key:randomUUID()},source:{message_id:'msg',attachment_index:1}}
   const create = data => db.transaction(trx => createDocument(trx,actor,data))
@@ -71,9 +71,19 @@ test('chat credit is per recipient and version; manual and edit actions do not e
   await change({action:'replace',file:{key:randomUUID()}})
   assert.equal(await documentMail(db,original),undefined)
   assert.equal((await jobs()).length,3)
+  const buyer = await listDocuments(db,'a',false,{category:'Акт'})
+  assert.equal(buyer.documents.length,2)
+  assert.equal(JSON.stringify(buyer).includes(input.file.key),false)
+  assert.equal(JSON.stringify(buyer).includes('example.test'),false)
+  assert.equal((await listDocuments(db,'b',false,{})).documents.length,0)
+  assert.equal(await documentFile(db,'a',false,id,1),undefined)
+  assert.equal(await documentFile(db,'b',true,id,1),undefined)
+  assert.deepEqual(await documentFile(db,'a',true,id,1),input.file)
+  assert.ok(await documentFile(db,'a',false,id,2))
   await db('portal_chat_audience').where({owner_id:'first'}).delete()
   await change({action:'cancel'})
   assert.equal((await jobs()).length,4)
+  assert.equal(await documentFile(db,'a',false,id,2),undefined)
   assert.equal((await db('portal_document').where({id}).first()).version,2)
   assert.equal((await db('portal_document_change').where({document_id:id})).length,4)
   await assert.rejects(change({action:'resend',selected:['second']}))

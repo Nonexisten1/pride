@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto"
-import { planChange } from "./document-policy"
+import { canDownload, planChange } from "./document-policy"
 import type { portalDb } from "./portal-db"
 import type { StoredAttachment } from "./private-files"
 
@@ -82,4 +82,34 @@ export async function documentMail(db: Database, task: { id: string; email: stri
     where r.delivery_id=? and a.email=? and r.method=case when d.cancelled then 'cancel' else 'automatic' end`,
   [task.id,task.email])
   return rows[0]
+}
+
+type Filters = { order_id?: string; category?: string; date?: string; offset?: number }
+
+export async function listDocuments(db: Database, company_id: string, staff: boolean, filters: Filters) {
+  const query = db("portal_document").where({ company_id })
+  if (filters.order_id) query.where({ order_id: filters.order_id })
+  if (filters.category) query.where({ category: filters.category })
+  if (filters.date) query.where({ document_date: filters.date })
+  const rows = await query.orderBy("created_at", "desc").orderBy("id").limit(51).offset(filters.offset ?? 0)
+    .select("id", "order_id", "category", "number", "document_date", "comment", "version", "cancelled", "created_at")
+  const page = rows.slice(0, 50)
+  const ids = page.map(doc => doc.id)
+  const versions = await db("portal_document_version").whereIn("document_id", ids).orderBy("version", "desc")
+    .select("document_id", "version", "created_at", db.raw("file->>'filename' as filename"), ...(staff ? ["actor_id"] : []))
+  const changes = staff ? await db("portal_document_change").whereIn("document_id", ids).orderBy("created_at", "desc") : []
+  const deliveries = staff ? await db("portal_document_delivery as r").leftJoin("portal_invitation_outbox as o", "o.id", "r.delivery_id")
+    .whereIn("r.document_id", ids).orderBy("r.created_at", "desc")
+    .select("r.document_id", "r.owner_id", "r.actor_id", "r.version", "r.method", "r.created_at", "o.status") : []
+  const recipients = staff ? await db("portal_chat_audience").where({company_id}).select("owner_id", "email") : undefined
+  return { recipients, has_more: rows.length > 50, documents: page.map(doc => ({ ...doc,
+    versions: versions.filter(row => row.document_id === doc.id),
+    ...(staff && { changes: changes.filter(row => row.document_id === doc.id), deliveries: deliveries.filter(row => row.document_id === doc.id) }),
+  })) }
+}
+
+export async function documentFile(db: Database, company_id: string, staff: boolean, id: string, version: number) {
+  const row = await db("portal_document as d").join("portal_document_version as v", "d.id", "v.document_id")
+    .where({ "d.id": id, "d.company_id": company_id, "v.version": version }).first("d.version", "d.cancelled", "v.file")
+  return row && canDownload(row, version, staff) ? row.file as StoredAttachment : undefined
 }
