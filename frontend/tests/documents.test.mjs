@@ -32,14 +32,17 @@ test('a filename suggests one specific category or leaves the choice to the mana
 })
 
 
+const portal = mock()
+mock.module('next/navigation', () => ({ useRouter: () => ({}), notFound() { throw new Error('not found') }, redirect(url) { throw new Error(url) } }))
 const response=mock()
 const session=mock(async role=>role)
 class PortalError extends Error { status=404 }
+mock.module('../src/lib/portal', () => ({ PortalError, session, portalResponse:response, portal }))
 
 test('buyer sees version history but only the current version has a download link', async () => {
   const { renderToStaticMarkup } = await import('react-dom/server')
   const doc = { id:'d',category:'Акт',version:2,versions:[{version:2,filename:'new.pdf'},{version:1,filename:'old.pdf'}] }
-  mock.module('../src/lib/portal', () => ({ PortalError, session, portalResponse:response, portal:async()=>({categories:['Акт'],documents:[doc]}) }))
+  portal.mockResolvedValue({ categories:['Акт'], documents:[doc] })
   const { Documents } = await import('../src/app/documents/list')
   const render = async () => renderToStaticMarkup(await Documents({query:{}}))
   const page = await render()
@@ -95,4 +98,40 @@ test('document batches send one file per request and report each failure without
   data.append('file',new File(['test'],'extra.pdf'))
   await assert.rejects(saveBatch(data,send),/10/)
   assert.equal(seen.length,10)
+})
+
+test('manager sees previous versions and the authors of changes and deliveries', async () => {
+  const { renderToStaticMarkup } = await import('react-dom/server')
+  const { Documents } = await import('../src/app/documents/list')
+  const record = { version: 1, actor_id: 'manager', created_at: '2026-03-01T10:00:00Z' }
+  portal.mockResolvedValue({ categories: ['Акт'], authors: { manager: 'manager@example.test' },
+    recipients: [{ owner_id: 'buyer', email: 'buyer@example.test' }], documents: [{
+      id: 'd', category: 'Акт', version: 2, versions: [{ version: 1, filename: 'old.pdf' }],
+      changes: [{ ...record, action: 'edit' }], deliveries: [{ ...record, method: 'manual', owner_id: 'buyer' }],
+    }] })
+  const html = renderToStaticMarkup(await Documents({ company: 'pco_staff', query: {} }))
+  for (const text of ['manager@example.test', 'buyer@example.test', 'Изменено описание', 'Отправлено вручную', 'version=1']) {
+    assert.ok(html.includes(text), text)
+  }
+})
+
+test('staff upload preserves bytes and distinguishes validation from uncertain saves', async () => {
+  const { saveDocument } = await import('../src/app/documents/actions')
+  const data = new FormData()
+  data.set('file', new File([Uint8Array.of(0, 255)], 'original.pdf'))
+  const save = () => saveDocument('pco_staff', 'create', {}, data)
+  portal.mockClear()
+  await assert.rejects(saveDocument('../other', 'create', {}, data), /not found/)
+  assert.equal(portal.mock.calls.length, 0)
+  assert.equal(await save(), null)
+  const [path, options] = portal.mock.calls[0]
+  assert.equal(path, '/admin/portal/companies/pco_staff/documents')
+  assert.equal(options.token, 'user')
+  assert.deepEqual(options.body.upload, { filename: 'original.pdf', content_base64: 'AP8=' })
+  portal.mockRejectedValueOnce(Object.assign(new PortalError(), { status: 400 }))
+  assert.match(await save(), /Проверьте файл/)
+  portal.mockRejectedValueOnce(new Error('timeout'))
+  assert.match(await save(), /Проверьте историю/)
+  portal.mockRejectedValueOnce(Object.assign(new PortalError(), { status: 401 }))
+  await assert.rejects(save(), /staff\/login/)
 })
