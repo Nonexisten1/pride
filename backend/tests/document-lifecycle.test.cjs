@@ -85,3 +85,11 @@ test('buyer list stops at 50 and excludes manager data, previous versions cannot
   assert.equal(await documentFile(db,'company',false,'doc',2),input.file)
   assert.equal(await documentMail(db,{id:'delivery',email:buyer.email}),undefined)
 })
+
+test('schema prevents cross-company order references and pins deliveries to versions',async()=>{
+  const {Migration20261212200000} = require('../src/modules/admission/migrations/Migration20261212200000.ts')
+  const sql=[]
+  await Migration20261212200000.prototype.up.call({addSql:s=>sql.push(s)})
+  assert.match(sql.join('\n'),/foreign key\(order_id,company_id\) references portal_order_request\(id,company_id\)/)
+  assert.match(sql.find(s=>s.includes('create table portal_document_delivery')),/foreign key\(document_id,version\) references portal_document_version/)
+})
