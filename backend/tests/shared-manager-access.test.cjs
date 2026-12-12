@@ -227,3 +227,20 @@ test('managers cannot inspect or retry mail from the administrator log', async (
   const {req} = fixture()
   for (const route of [GET, POST]) await assert.rejects(route(req(), {}), /Access denied/)
 })
+
+test('document routes reject attempts to override the company or supply a storage key', async () => {
+  const buyer = require('../src/api/portal/documents/route.ts')
+  const manager = require('../src/api/admin/portal/companies/[id]/documents/route.ts')
+  const {req,company} = fixture()
+  for(const route of [buyer,manager]) {
+    const request = route===buyer ? req('buyer','customer') : req()
+    request.params.id=company.id
+    request.query={company_id:'foreign'}
+    await assert.rejects(route.GET(request,{}),error=>error.type==='invalid_data')
+    if(route===manager) {
+      request.body={action:'create',key:'foreign'}
+      await assert.rejects(manager.POST(request,{}),error=>error.type==='invalid_data')
+    }
+  }
+  assert.equal(buyer.POST,undefined)
+})

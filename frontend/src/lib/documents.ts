@@ -31,3 +31,17 @@ export function command(action: Action, data: FormData, { id, source, order }: T
     case 'create': return { action, order_id: order, source, selected, metadata, manual: data.has('manual') }
   }
 }
+
+export async function saveBatch(data: FormData, send: (part: FormData) => Promise<string | null>) {
+  const files = data.getAll('file')
+  if (!files.length || files.length > 10) throw new RangeError('Выберите от 1 до 10 документов.')
+  const results: string[] = []
+  for (const file of files) {
+    if (!(file instanceof File)) throw new TypeError('Ожидается файл.')
+    const part = new FormData()
+    data.forEach((value, key) => { if (key !== 'file') part.append(key, value) })
+    part.set('file', file)
+    results.push(`${file.name}: ${await send(part) ?? 'Сохранено'}`)
+  }
+  return results
+}
