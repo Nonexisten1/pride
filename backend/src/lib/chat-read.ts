@@ -23,7 +23,7 @@ export async function chatState(db: Database, viewer: Viewer) {
   if (viewer.sender_type === "manager") {
     const result = await db.raw(`select md5(string_agg(o.id::text || ':' || o.status, ',' order by o.id)) revision
       from portal_chat_message m join portal_chat_delivery d on d.message_id=m.id
-      join portal_invitation_outbox o on o.id=d.delivery_id
+      join portal_mail_log o on o.id=d.delivery_id
       where m.company_id=? and m.deleted_at is null and d.copy_request is not null`, [viewer.company_id])
     rows[0].copies = result.rows[0].revision
   }

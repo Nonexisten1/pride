@@ -20,7 +20,7 @@ type Delivery = { document_id: string; version: number; actor_id: string; owner_
 async function recordDelivery(db: Database, identity: Delivery, email: string, method: "manual" | "automatic" | "cancel", source?: Source) {
   const id = randomUUID()
   if (source && method === "automatic") {
-    const sent = await db("portal_chat_delivery as c").join("portal_invitation_outbox as o", "o.id", "c.delivery_id")
+    const sent = await db("portal_chat_delivery as c").join("portal_mail_log as o", "o.id", "c.delivery_id")
       .where({ "c.message_id": source.message_id, "c.owner_id": identity.owner_id, "o.email": email,
         "o.status": "sent", "o.event": "copy" }).whereNotNull("c.copy_request").first("o.id")
     if (sent) {
@@ -98,7 +98,7 @@ export async function listDocuments(db: Database, company_id: string, staff: boo
   const versions = await db("portal_document_version").whereIn("document_id", ids).orderBy("version", "desc")
     .select("document_id", "version", "created_at", db.raw("file->>'filename' as filename"), ...(staff ? ["actor_id"] : []))
   const changes = staff ? await db("portal_document_change").whereIn("document_id", ids).orderBy("created_at", "desc") : []
-  const deliveries = staff ? await db("portal_document_delivery as r").leftJoin("portal_invitation_outbox as o", "o.id", "r.delivery_id")
+  const deliveries = staff ? await db("portal_document_delivery as r").leftJoin("portal_mail_log as o", "o.id", "r.delivery_id")
     .whereIn("r.document_id", ids).orderBy("r.created_at", "desc")
     .select("r.document_id", "r.owner_id", "r.actor_id", "r.version", "r.method", "r.created_at", "o.status") : []
   const recipients = staff ? await db("portal_chat_audience").where({company_id}).select("owner_id", "email") : undefined

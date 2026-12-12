@@ -8,6 +8,7 @@ export default async function sendInvitations(container: MedusaContainer) {
   const db = portalDb(container)
   await recoverInterruptedInvitations(db)
   if (await db("portal_mail_control").where({ paused: false }).whereRaw("approved_table = tableoid").first()) {
+    await db("portal_mail_control").where({ paused: false }).update({ heartbeat: db.fn.now() })
     await queueDigests(db)
   }
   for (let count = 0; count < 20; count++) {

@@ -97,3 +97,12 @@ test('worker skips recovery while paused and stops polling an empty queue', asyn
   await worker({ resolve: () => db })
   assert.deepEqual(calls, ['recover', 'claim'])
 })
+
+test('SMTP diagnostics expose only safe categories without addresses or links', () => {
+  const {failureReason} = require('../src/lib/invitation-outbox.ts')
+  const response = 'buyer@example.test https://example.test/?token=secret'
+  for (const [error,expected] of [[{responseCode:550},'smtp_rejected'],[{responseCode:451},'smtp_temporary'],
+    [{code:'EDNS'},'dns'],[{code:'EMAILSIZE'},'size'],[{code:'EPRIVATEFILE'},'attachment'],[{},'uncertain']]) {
+    assert.equal(failureReason({...error,response}),expected)
+  }
+})

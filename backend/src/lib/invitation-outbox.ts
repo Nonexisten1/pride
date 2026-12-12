@@ -53,13 +53,20 @@ async function activeExpiry(db: Database, task: Task, token: string) {
   return row?.invitation_expires_at
 }
 
-function errorStatus(error: unknown, attempt: number) {
-  const { responseCode, code } = error as { responseCode?: number; code?: string }
-  if (code === "EMAILSIZE" || (responseCode && responseCode >= 500)) return "failed"
-  if ((responseCode && responseCode >= 400) || code === "EDNS" || code === "EPRIVATEFILE") {
-    return attempt <= retryMinutes.length ? "retrying" : "failed"
-  }
-  return "unknown"
+export function failureReason(error: unknown) {
+  const { responseCode, code } = (error ?? {}) as { responseCode?: number; code?: string }
+  if (code === "EMAILSIZE") return "size"
+  if (responseCode && responseCode >= 500) return "smtp_rejected"
+  if (responseCode && responseCode >= 400) return "smtp_temporary"
+  if (code === "EDNS") return "dns"
+  if (code === "EPRIVATEFILE") return "attachment"
+  return "uncertain"
+}
+
+function errorStatus(reason: string, attempt: number) {
+  if (reason === "size" || reason === "smtp_rejected") return "failed"
+  if (reason === "uncertain") return "unknown"
+  return attempt <= retryMinutes.length ? "retrying" : "failed"
 }
 
 export async function deliverNextInvitation(db: Database, env: NodeJS.ProcessEnv, send = sendInvitationMail) {
@@ -105,17 +112,19 @@ export async function deliverNextInvitation(db: Database, env: NodeJS.ProcessEnv
   if (!claim) return claim === null
   const { row, message, attempt, started } = claim
   let status: string
+  let reason: string | undefined
   try {
     const result = "document" in message ? await sendDocumentMail(message, env) :
       "entries" in message ? await sendChatMail(message, env) : "event" in message ? await sendEventMail(message, env) : await send(message, env)
     status = result === "sent" ? "sent" : "cancelled"
   } catch (error) {
-    status = errorStatus(error, attempt)
+    reason = failureReason(error)
+    status = errorStatus(reason, attempt)
   }
   const next = status === "retrying" ? new Date(started.getTime() + retryMinutes[attempt - 1] * 60000) : undefined
   await db.transaction(async trx => {
     await trx("portal_invitation_outbox").where({ id: row.id }).update({ status, next_at: next })
-    await trx("portal_invitation_attempt").where({ delivery_id: row.id, attempt }).update({ status })
+    await trx("portal_invitation_attempt").where({ delivery_id: row.id, attempt }).update({ status, reason })
   })
   return true
 }

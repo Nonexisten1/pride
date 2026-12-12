@@ -158,7 +158,7 @@ test('read routes bind the session, ignore supplied identities and keep mail sta
       if (sql.includes('insert into portal_chat_read')) {
         assert.deepEqual(args, [id, company.id, id, ['reply']])
         unread = 0
-      } else if (sql.includes('portal_invitation_outbox')) {
+      } else if (sql.includes('portal_mail_log')) {
         assert.ok(staff)
         assert.deepEqual(args, [company.id])
         return { rows: [{revision: 'changed'}] }
@@ -220,4 +220,10 @@ test('a manager repeat schedules one copy for an active company buyer and drops 
   obsolete = false
   request.body.recipients = ['foreign']
   await assert.rejects(POST(request, response))
+})
+
+test('managers cannot inspect or retry mail from the administrator log', async () => {
+  const {GET, POST} = require('../src/api/admin/portal/mail-log/route.ts')
+  const {req} = fixture()
+  for (const route of [GET, POST]) await assert.rejects(route(req(), {}), /Access denied/)
 })

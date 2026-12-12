@@ -171,7 +171,7 @@ jobs:
         run: |
           bun test --isolate --coverage --coverage-reporter=lcov --coverage-dir="$RUNNER_TEMP/lcov" \
             tests/portal-url.test.mjs tests/portal-attachment.test.mjs tests/home-map.test.mjs \
-            tests/pride-catalog-navigation.test.mjs tests/staff-invitations.test.mjs tests/storefront.test.mjs tests/passwords.test.mjs tests/documents.test.mjs
+            tests/pride-catalog-navigation.test.mjs tests/staff-invitations.test.mjs tests/storefront.test.mjs tests/passwords.test.mjs tests/documents.test.mjs tests/mail-log.test.mjs
       - name: Make LCOV source paths relative to the repository
         working-directory: .
         env:
@@ -350,7 +350,7 @@ jobs:
           EMAIL_DELIVERY_MODE: capture
         run: |
           export INVITATION_MAIL_KEY="$(openssl rand -hex 32)"
-          TEST_DATABASE_URL="$DATABASE_URL" node --test tests/invitation-outbox.integration.cjs tests/chat-read.integration.cjs tests/chat-delivery.integration.cjs tests/documents.integration.cjs
+          TEST_DATABASE_URL="$DATABASE_URL" node --test tests/invitation-outbox.integration.cjs tests/chat-read.integration.cjs tests/chat-delivery.integration.cjs tests/documents.integration.cjs tests/mail-log.integration.cjs
           bun run dev > "$RUNNER_TEMP/medusa.log" 2>&1 &
           server_pid=$!
           trap 'kill "$server_pid" 2>/dev/null || true' EXIT
