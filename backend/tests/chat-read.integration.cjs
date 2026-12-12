@@ -32,12 +32,12 @@ test('read receipts are private, idempotent and shared across company and order 
   assert.equal((await chatState(db, second)).unread, 3)
   assert.deepEqual(await db('portal_chat_read').pluck('message_id'), ['reply'])
   await db.raw(`create table portal_chat_delivery(message_id text, delivery_id text, copy_request text);
-    create table portal_invitation_outbox(id text, status text);
+    create table portal_mail_log(id text, status text);
     insert into portal_chat_delivery values ('reply','mail','request');
-    insert into portal_invitation_outbox values ('mail','pending')`)
+    insert into portal_mail_log values ('mail','pending')`)
   const manager = {company_id: "c", actor_id: "manager", sender_type: "manager"}
   const before = await chatState(db, manager)
-  await db("portal_invitation_outbox").update({status: "sent"})
+  await db("portal_mail_log").update({status: "sent"})
   assert.notDeepEqual(await chatState(db, manager), before)
   assert.equal((await chatState(db, first)).copies, undefined)
 })

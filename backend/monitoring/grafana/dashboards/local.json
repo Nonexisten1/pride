@@ -215,6 +215,118 @@
         },
         "overrides": []
       }
+    },
+    {
+      "id": 8,
+      "title": "Письма по статусам · sent за 24 часа",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prompp"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 32,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "portal_mail_messages",
+          "legendFormat": "{{status}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 9,
+      "title": "Старейшее письмо в очереди",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prompp"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 32,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "portal_mail_oldest_seconds",
+          "legendFormat": "Возраст"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 10,
+      "title": "Почтовый обработчик · 1 — активен",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prompp"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 40,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "portal_mail_worker_active",
+          "legendFormat": "Обработчик"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 11,
+      "title": "Закрытые файлы · достигнутый порог",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prompp"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 40,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "portal_private_files_threshold_percent",
+          "legendFormat": "Заполнение"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent"
+        },
+        "overrides": []
+      }
     }
   ]
 }
