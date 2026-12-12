@@ -38,3 +38,16 @@ test("manager settings exclude buyer scope and redirect administrators", async (
   portal.mockRejectedValueOnce(new PortalError(403))
   await assert.rejects(Notifications({ staff: true }), /redirect \/staff$/)
 })
+
+test('account and staff routes use distinct sessions and propagate save feedback', async () => {
+  const { default: Account } = await import('../src/app/account/notifications/page')
+  const { default: Staff } = await import('../src/app/staff/notifications/page')
+  for (const [Page, staff, saved] of [[Account, false, 'yes'], [Staff, true, 'no']]) {
+    const view = await Page({ searchParams: Promise.resolve({ saved }) })
+    assert.equal(view.type, Notifications)
+    assert.deepEqual(view.props, { staff, saved })
+    const html = renderToStaticMarkup(await view.type(view.props))
+    assert.match(html, staff ? /Не удалось сохранить/ : /Настройки сохранены/)
+    assert.deepEqual(session.mock.calls.at(-1), [staff ? 'user' : 'customer'])
+  }
+})
