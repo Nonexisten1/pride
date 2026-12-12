@@ -2,6 +2,7 @@ import { redirect } from "next/navigation"
 import { portal, PortalError, session } from "../lib/portal"
 
 const common = {
+  chat: "Сводки общей переписки", order_chat: "Сводки по заказам",
   submitted: "Новые заявки на заказ", accepted: "Принятие предложения", rejected: "Отклонение предложения",
 }
 const buyer = {

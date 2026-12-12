@@ -20,7 +20,8 @@ export async function sendMessage(company: string | undefined, order: string | u
   const error = attachment && chatAttachmentError(attachment)
   if (error) return { error }
   const request_id = data.get("request_id")
-  const message = { request_id, text, ...(order && { order_id: order }) }
+  const copy_to = data.getAll("copy_to")
+  const message = { request_id, text, ...(company && copy_to.length > 0 && { copy_to }), ...(order && { order_id: order }) }
   try {
     if (attachment) {
       await portal(chatApi(company) + "/attachments", { token, body: {
@@ -45,3 +46,24 @@ export async function sendMessage(company: string | undefined, order: string | u
   }
 }
 
+
+export async function recordRead(company: string | undefined, ids: string[]) {
+  if (company !== undefined && !chatCompanyId.test(company)) notFound()
+  const token = await session(company ? "user" : "customer")
+  if (!token) redirect(company ? "/staff/login" : "/login")
+  await portal(`${chatApi(company)}/read`, { token, body: { ids } })
+}
+
+export async function repeatCopy(company: string, id: string, data: FormData) {
+  if (!chatCompanyId.test(company)) notFound()
+  const token = await session("user")
+  if (!token) redirect("/staff/login")
+  try {
+    await portal(`${chatApi(company)}/copies`, { token, body: {
+      id, recipients: data.getAll("copy_to"), request_id: data.get("request_id"),
+    } })
+    return true
+  } catch {
+    return false
+  }
+}

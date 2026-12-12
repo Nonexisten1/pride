@@ -1,3 +1,4 @@
+import { LiveChat } from "../../chat/live"
 import { notFound, redirect } from "next/navigation"
 import { portal, PortalError, session } from "../../../lib/portal"
 import type { Company, Member } from "../../../lib/portal"
@@ -27,7 +28,7 @@ export default async function CompanyPage({ params }: { params: Promise<{ id: st
       <div className="flex flex-wrap gap-5">
         <a href="/staff?view=companies">Все компании</a>
         {staff === null && company.status === "approved" &&
-          <a href={`/staff/${company.id}/chat`}>Переписка компании</a>}
+          <a href={`/staff/${company.id}/chat`}>Переписка компании<LiveChat badge company={company.id} /></a>}
       </div>
       <p className="mt-5 font-semibold">{statuses[company.status]}</p>
       <h1>{company.company_name}</h1>

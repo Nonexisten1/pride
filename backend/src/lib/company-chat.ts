@@ -4,12 +4,14 @@ import { z } from "@medusajs/framework/zod"
 import { customerCompany, actor, admission, checkLock, invalid, locked, parse, staffAuthorEmails } from "./admission"
 import { managerForApprovedCompany, orderNoticeText } from "./order-requests"
 
+import { portalDb } from "./portal-db"
 import { isXlsx, xlsxContentType } from "./chat-xlsx"
 
 const orderId = z.string().min(1).max(100)
 const messageText = z.string().trim().max(2000).refine(value => !/[\u0000\uD800-\uDFFF]/u.test(value))
 const messageSchema = z.object({
   request_id: z.string().uuid(),
+  copy_to: z.array(z.string().max(100)).min(1).max(100).optional(),
   order_id: orderId.optional(),
   text: messageText.refine(value => value.length > 0),
 }).strict()
@@ -27,7 +29,7 @@ const listSchema = z.object({
   offset: z.coerce.number().int().min(0).max(100000).default(0),
 }).strict()
 
-async function chatParticipant(req: MedusaRequest, staff: boolean) {
+export async function chatParticipant(req: MedusaRequest, staff: boolean) {
   if (staff) {
     const companyId = req.params.id
     const manager = await managerForApprovedCompany(req, companyId)
@@ -77,38 +79,28 @@ export async function listChat(req: MedusaRequest, staff: boolean) {
   await checkOrder(req, participant.company_id, order_id)
   const db = req.scope.resolve<ReturnType<typeof ModulesSdkUtils.createPgConnection>>(ContainerRegistrationKeys.PG_CONNECTION)
   const { rows } = await db.raw<{ rows: FeedRow[] }>(`
-    WITH scope AS (SELECT ?::text AS company_id, ?::text AS order_id)
-    SELECT messages.* FROM (
-      SELECT message.id, CASE WHEN message.attachment_name IS NULL THEN 'text' ELSE 'attachment' END AS kind,
-             message.order_id, message.actor_id, message.sender_type, message.text, message.created_at,
-             NULL::text AS status, message.attachment_name, message.attachment_size
-      FROM portal_chat_message message CROSS JOIN scope
-      WHERE message.company_id = scope.company_id AND message.deleted_at IS NULL
-        AND (scope.order_id IS NULL OR message.order_id = scope.order_id)
-      UNION ALL
-      SELECT orders.id || ':' || notice.event, CASE WHEN notice.event = 'documents_sent' THEN 'documents_sent' ELSE 'status' END,
-             orders.id, notice.actor_id, 'system', NULL::text, notice.created_at,
-             NULLIF(notice.event, 'documents_sent'), NULL::text, NULL::integer
-      FROM portal_order_request orders CROSS JOIN scope
-      CROSS JOIN LATERAL (VALUES
-        ('submitted', orders.author_id, orders.created_at),
-        ('proposal', orders.proposal->>'author_id', (orders.proposal->>'proposed_at')::timestamptz),
-        (orders.proposal->>'status', orders.proposal->>'decided_by', (orders.proposal->>'decided_at')::timestamptz),
-        ('confirmed', orders.confirmed_by, orders.confirmed_at),
-        ('paid', orders.paid_by, orders.paid_at),
-        ('shipped', orders.shipped_by, orders.shipped_at),
-        ('documents_sent', orders.documents_sent_by, orders.documents_sent_at)
-      ) AS notice(event, actor_id, created_at)
-      WHERE orders.company_id = scope.company_id AND orders.deleted_at IS NULL AND notice.created_at IS NOT NULL
-        AND (scope.order_id IS NULL OR orders.id = scope.order_id)
-    ) AS messages
+    SELECT f.id, f.kind, f.order_id, f.actor_id, f.sender_type, f.text, f.created_at, f.status,
+      f.attachment_name, f.attachment_size, f.actor_id is distinct from ? and r.message_id is null as unread
+    FROM portal_chat_feed f LEFT JOIN portal_chat_read r ON r.message_id=f.id AND r.actor_id=?
+    WHERE f.company_id=? AND (?::text IS NULL OR f.order_id=?)
     ORDER BY created_at DESC, id DESC
     LIMIT ? OFFSET ?
-  `, [participant.company_id, order_id ?? null, limit + 1, offset])
+  `, [participant.actor_id, participant.actor_id, participant.company_id, order_id ?? null, order_id ?? null, limit + 1, offset])
 
   const page = rows.slice(0, limit)
   const authors = staff ? await staffAuthorEmails(req, page.filter(row => row.sender_type !== "customer").map(row => row.actor_id)) : undefined
-  return { messages: page.map(({ attachment_name, attachment_size, ...row }) => ({
+  const recipients = staff ? await db.raw(`select owner_id,email,actor_id=coalesce(
+    (select author_id from portal_order_request where id=? and company_id=?),
+    (select actor_id from portal_chat_message where company_id=? and order_id is null and sender_type='customer'
+      and deleted_at is null and ?::text is null order by created_at desc limit 1)) suggested
+    from portal_chat_audience where company_id=? order by email`,
+  [order_id ?? null,participant.company_id,participant.company_id,order_id ?? null,participant.company_id]) : undefined
+  const copies = staff ? await db("portal_chat_delivery as d").join("portal_invitation_outbox as o", "d.delivery_id", "o.id")
+    .whereNotNull("d.copy_request").whereIn("d.message_id", page.map(row => row.id))
+    .select("d.message_id", "o.email", "o.status", "o.created_at").orderBy("o.created_at", "desc") : []
+  return { ...(recipients && { recipients: recipients.rows }), messages: page.map(({ attachment_name, attachment_size, ...row }) => ({
+    ...(staff && row.sender_type === "manager" && { can_copy: row.actor_id === participant.actor_id,
+      copies: copies.filter(item => item.message_id === row.id) }),
     ...row, text: row.text ?? orderNoticeText(row.order_id!, row.status),
     ...(authors && row.sender_type !== "customer" && row.actor_id && { author_email: authors.get(row.actor_id) }),
     ...attachmentMetadata(attachment_name, attachment_size),
@@ -196,15 +188,22 @@ export async function sendChat(req: MedusaRequest, staff: boolean, withAttachmen
       throw new MedusaError(MedusaError.Types.FORBIDDEN, "Chat participant changed")
     }
     const service = admission(req.scope)
+    if (input.copy_to) {
+      if (!staff) throw invalid("Only managers can send copies")
+      const buyers = await portalDb(req.scope)("portal_chat_audience").where({ company_id: participant.company_id })
+        .whereIn("owner_id", input.copy_to)
+      if (buyers.length !== input.copy_to.length) throw invalid("Invalid recipients")
+    }
     const identity = { ...participant, request_id: input.request_id }
     const [existing] = await service.listChatMessages(identity, { take: 1 })
-    if (existing && (existing.text !== input.text || existing.order_id !== order_id ||
+    if (existing && (JSON.stringify(Object.keys(existing.copy_to ?? {}).sort()) !== JSON.stringify([...(input.copy_to ?? [])].sort()) || existing.text !== input.text || existing.order_id !== order_id ||
       existing.attachment_name !== attachment_name || existing.attachment_data !== attachment_data)) {
       throw new MedusaError(MedusaError.Types.CONFLICT, "Message request ID already used")
     }
     if (!existing) await checkOrder(req, participant.company_id, input.order_id)
     checkLock(signal)
     const saved = existing ?? await service.createChatMessages({ ...identity, order_id, text: input.text,
+      ...(input.copy_to && { copy_to: Object.fromEntries(input.copy_to.map(id => [id, true])) }),
       attachment_name, attachment_size, attachment_data })
     const { id, actor_id, sender_type, text, created_at } = saved
     return { created: !existing, message: {

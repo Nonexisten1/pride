@@ -1,4 +1,7 @@
 export type ChatMessage = {
+  unread?: boolean
+  can_copy?: boolean
+  copies?: { email: string; status: string; created_at: string }[]
   author_email?: string
   id: string
   order_id: string | null
@@ -22,3 +25,12 @@ export function chatAttachmentError(file: File) {
   }
 }
 
+export function visibleReceipts(entries: IntersectionObserverEntry[], visibility: DocumentVisibilityState) {
+  if (visibility !== "visible") return []
+  return entries.flatMap(({ target, isIntersecting, intersectionRatio }) => {
+    const id = (target as HTMLElement).dataset.unread
+    return isIntersecting && intersectionRatio > 0 && id ? [id] : []
+  })
+}
+
+export type Recipient = { owner_id: string; email: string; suggested: boolean }

@@ -43,6 +43,7 @@ services:
     image: ${FRONTEND_IMAGE:?Set the frontend image digest}
     environment:
       MEDUSA_URL: http://backend:9000
+      PORTAL_ORIGIN: ${STORE_CORS:?Set the portal origin}
     ports:
       - "127.0.0.1:3000:3000"
     restart: unless-stopped

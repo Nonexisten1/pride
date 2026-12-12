@@ -67,7 +67,23 @@ export async function sendEventMail(task: EventTask, env: NodeJS.ProcessEnv) {
   })
 }
 
-async function sendPortalMail(email: string, env: NodeJS.ProcessEnv, title: string, body: { text: string; html: string }) {
+type ChatTask = {
+  email: string; event: "digest" | "copy"
+  entries: { text: string; attachment_name: string | null; attachment_data: string | null }[]
+}
+
+export async function sendChatMail({ email, event, entries }: ChatTask, env: NodeJS.ProcessEnv) {
+  const title = event === "copy" ? "Копия сообщения менеджера" : "Непрочитанные сообщения"
+  const text = entries.map(row => [row.text, row.attachment_name].filter(Boolean).join("\n")).join("\n\n")
+  const safe = text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
+  return sendPortalMail(email, env, `Pride: ${title}`, {
+    text, html: `<h1>${title}</h1><p>${safe.replaceAll("\n", "<br>")}</p>`,
+    attachments: event === "digest" ? [] : entries.flatMap(row => row.attachment_name && row.attachment_data
+      ? [{ filename: row.attachment_name, content: Buffer.from(row.attachment_data, "base64") }] : []),
+  })
+}
+
+async function sendPortalMail(email: string, env: NodeJS.ProcessEnv, title: string, body: { text: string; html: string; attachments?: { filename: string; content: Buffer }[] }) {
   const config = smtpConfig(env)
   if (!config) return "blocked"
   const to = destination(email, env, config.local)

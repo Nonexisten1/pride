@@ -2,11 +2,12 @@ import { createHmac, randomBytes, randomUUID } from "node:crypto"
 import type { Context } from "@medusajs/framework/types"
 import type AdmissionService from "../modules/admission/service"
 import { tokenHash } from "../modules/admission/policy.cjs"
-import { sendInvitationMail, sendEventMail, type EventTask } from "./invitation-mail"
+import { chatMail } from "./chat-mail"
+import { sendChatMail, sendInvitationMail, sendEventMail, type EventTask } from "./invitation-mail"
 import type { portalDb } from "./portal-db"
 
 type Database = ReturnType<typeof portalDb>
-type Task = Partial<EventTask> & { id: string; role: "customer" | "manager"; email: string; invitation_id: string; attempts: number; started_at: Date }
+type Task = { owner_id?: string; event?: EventTask["event"] | "digest" | "copy"; id: string; role: "customer" | "manager"; email: string; invitation_id: string; attempts: number; started_at: Date }
 const retryMinutes = [1, 5, 15, 60, 180, 360, 720, 1440]
 
 function mailEnabled(env: NodeJS.ProcessEnv) {
@@ -71,7 +72,10 @@ export async function deliverNextInvitation(db: Database, env: NodeJS.ProcessEnv
     if (!row) return
     const task = trx("portal_invitation_outbox").where({ id: row.id })
     let message
-    if (row.event) {
+    if (row.event === "digest" || row.event === "copy") {
+      const entries = await chatMail(trx, row)
+      if (entries.length) message = { event: row.event, email: row.email, entries }
+    } else if (row.event) {
       const eligible = !row.owner_id || (await trx.raw(
         "select 1 from portal_recipients(?, ?) where owner_id=? and email=?",
         [row.invitation_id, row.event, row.owner_id, row.email],
@@ -98,7 +102,7 @@ export async function deliverNextInvitation(db: Database, env: NodeJS.ProcessEnv
   const { row, message, attempt, started } = claim
   let status: string
   try {
-    const result = "event" in message ? await sendEventMail(message, env) : await send(message, env)
+    const result = "entries" in message ? await sendChatMail(message, env) : "event" in message ? await sendEventMail(message, env) : await send(message, env)
     status = result === "sent" ? "sent" : "cancelled"
   } catch (error) {
     status = errorStatus(error, attempt)

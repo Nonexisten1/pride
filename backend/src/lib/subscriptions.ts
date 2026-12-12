@@ -4,11 +4,11 @@ import { customerAccount, forbidden, parse, staffFor } from "./admission"
 import { portalDb } from "./portal-db"
 
 const buyer = z.object({ all_orders: z.boolean(), muted: z.array(z.enum([
-  "submitted", "proposal", "accepted", "rejected", "confirmed", "paid", "shipped", "documents_sent",
-])).max(8) }).strict()
+  "chat", "order_chat", "submitted", "proposal", "accepted", "rejected", "confirmed", "paid", "shipped", "documents_sent",
+])).max(10) }).strict()
 const manager = z.object({ all_orders: z.literal(false), muted: z.array(z.enum([
-  "application", "submitted", "accepted", "rejected",
-])).max(4) }).strict()
+  "chat", "order_chat", "application", "submitted", "accepted", "rejected",
+])).max(6) }).strict()
 
 export function subscription(staff: boolean, update: boolean) {
   return async (req: MedusaRequest, res: MedusaResponse) => {

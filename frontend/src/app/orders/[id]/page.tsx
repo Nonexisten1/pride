@@ -1,3 +1,4 @@
+import { LiveChat } from "../../chat/live"
 import Link from "next/link"
 import { notFound, redirect } from "next/navigation"
 import { portal, PortalError, session } from "../../../lib/portal"
@@ -31,7 +32,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
   return <>
     <div className="flex flex-wrap gap-5">
       <Link href="/orders" prefetch={false}>Все заявки</Link>
-      <Link href={`/chat?order_id=${id}`} prefetch={false}>Переписка по заявке</Link>
+      <Link href={`/chat?order_id=${id}`} prefetch={false}>Переписка по заявке<LiveChat /></Link>
     </div>
     <h1 className="mt-4">Заявка</h1>
     <p className="mb-5 break-all">{order.id} · <time dateTime={order.created_at}>{moscowDate(order.created_at)}</time></p>

@@ -24,7 +24,7 @@ test("personal settings whitelist events and recheck the session on save", async
   data.set("owner_id", "wrong")
   await assert.rejects(save(data), /account\/notifications\?saved=yes/)
   assert.deepEqual(portal.mock.calls.at(-1), ["/portal/notifications", { token: "current", body: {
-    all_orders: true, muted: ["submitted", "accepted", "rejected", "proposal", "confirmed", "shipped", "documents_sent"],
+    all_orders: true, muted: ["chat", "order_chat", "submitted", "accepted", "rejected", "proposal", "confirmed", "shipped", "documents_sent"],
   } }])
   portal.mockRejectedValueOnce(new PortalError(503))
   await assert.rejects(save(data), /saved=no/)
