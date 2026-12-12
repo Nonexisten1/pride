@@ -51,6 +51,7 @@ for (const [error, status] of [
   [{ code: 'ECONNECTION', command: 'CONN' }, 'unknown'],
   [{ code: 'ETIMEDOUT' }, 'unknown'],
   [{ code: 'EDNS' }, 'retrying'],
+  [{ code: "EPRIVATEFILE" }, "retrying"],
   [{ responseCode: 550 }, 'failed'],
   [null, 'sent'],
 ]) {

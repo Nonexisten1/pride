@@ -1,5 +1,6 @@
+import { Gauge, type Registry } from "prom-client"
 import { createHash, randomUUID } from "node:crypto"
-import { open, readFile, statfs, unlink } from "node:fs/promises"
+import { link, mkdir, open, readFile, statfs, unlink } from "node:fs/promises"
 import { join } from "node:path"
 
 export type PrivateFile = { key: string; sha256: string; size: number }
@@ -48,4 +49,71 @@ export async function loadPrivateFile(root: string, file: PrivateFile) {
   const data = await readFile(join(root, file.key))
   if (data.length !== file.size || checksum(data) !== file.sha256) throw new Error("File integrity check failed")
   return data
+}
+
+export type StoredAttachment = PrivateFile & { filename: string }
+export type AttachmentSet = { items: StoredAttachment[] }
+export async function privateRoot() {
+  const root = process.env.PRIVATE_FILES_ROOT || join(process.cwd(), ".private-files")
+  await mkdir(root, { recursive: true, mode: 0o700 })
+  return root
+}
+
+type LegacyAttachment = {
+  id: string; attachment_name: string; attachment_size: number; attachment_data: string; private_files?: AttachmentSet | null
+}
+
+export async function migrateAttachment(root: string, row: LegacyAttachment, store: (files: AttachmentSet) => Promise<void>) {
+  if (row.private_files) return
+  const bytes = Buffer.from(row.attachment_data, "base64")
+  if (bytes.length !== row.attachment_size) throw new Error("Legacy attachment size mismatch")
+  const sha256 = checksum(bytes)
+  const hash = checksum(Buffer.from(`${row.id}:${sha256}`))
+  const key = `${hash.slice(0,8)}-${hash.slice(8,12)}-4${hash.slice(13,16)}-8${hash.slice(17,20)}-${hash.slice(20,32)}`
+  const file = { key, sha256, size: bytes.length, filename: row.attachment_name }
+  try {
+    await loadPrivateFile(root, file)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
+    const temp = await savePrivateFile(root, bytes)
+    try {
+      await link(join(root, temp.key), join(root, key))
+    } finally {
+      await unlink(join(root, temp.key))
+    }
+    await loadPrivateFile(root, file)
+  }
+  await store({ items: [file] })
+}
+
+export async function saveAttachmentBatch(root: string, files: { filename: string; bytes: Buffer }[], check: () => void) {
+  const items: StoredAttachment[] = []
+  try {
+    for (const { filename, bytes } of files) {
+      check()
+      items.push({ filename, ...await savePrivateFile(root, bytes) })
+    }
+    check()
+    return { items }
+  } catch (error) {
+    await Promise.all(items.map(item => unlink(join(root, item.key))))
+    throw error
+  }
+}
+
+export function observePrivateVolume(registry: Registry, root: string) {
+  const name = "portal_private_files_threshold_percent"
+  if (registry.getSingleMetric(name)) return
+  registry.registerMetric(new Gauge({
+    name,
+    help: "Highest reached volume threshold (0, 70, 80, 90), or -1 when unavailable",
+    registers: [],
+    async collect() {
+      try {
+        this.set(diskStatus(await statfs(root), 0).threshold)
+      } catch {
+        this.set(-1)
+      }
+    },
+  }))
 }

@@ -33,3 +33,42 @@ test('a persisted attachment is verified on read and cannot escape its volume', 
   await writeFile(join(root,file.key), 'two')
   await assert.rejects(loadPrivateFile(root,file), /integrity/)
 })
+
+test('backfill resumes after a lost update without deleting original data', async t => {
+  const { migrateAttachment } = require('../src/lib/private-files.ts')
+  const root = await mkdtemp(join(tmpdir(), 'pride-transfer-'))
+  t.after(() => rm(root, {force:true, recursive:true}))
+  t.mock.method(require('node:fs/promises'), 'statfs', async () => disk(64))
+  const row = {id:'pcm_one',attachment_name:'test.pdf',attachment_size:3,attachment_data:'b25l'}
+  await assert.rejects(migrateAttachment(root, row, async () => { throw Error('interrupted') }), /interrupted/)
+  const store = async files => { row.private_files = files }
+  await migrateAttachment(root, row, store)
+  await migrateAttachment(root, row, store)
+  assert.equal(row.attachment_data, 'b25l')
+  assert.equal((await require('node:fs/promises').readdir(root)).length, 1)
+  assert.equal((await loadPrivateFile(root,row.private_files.items[0])).toString(), 'one')
+  await assert.rejects(migrateAttachment(root, {...row,private_files:null,attachment_size:4}, store), /size/)
+})
+
+test('a rejected batch leaves no earlier files on the volume', async t => {
+  const fs = require('node:fs/promises')
+  const { saveAttachmentBatch } = require('../src/lib/private-files.ts')
+  const root = await mkdtemp(join(tmpdir(), 'pride-private-'))
+  t.after(() => rm(root, { force:true, recursive:true }))
+  let free = 11
+  t.mock.method(fs, 'statfs', async () => disk(free--))
+  const file = { filename:'test.pdf', bytes:Buffer.from('test') }
+  await assert.rejects(saveAttachmentBatch(root, [file,file], () => {}), /reserve/)
+  assert.deepEqual(await fs.readdir(root), [])
+})
+
+test('metrics report disk thresholds and an unavailable volume without breaking collection', async t => {
+  const { Registry } = require('prom-client')
+  const { observePrivateVolume } = require('../src/lib/private-files.ts')
+  const registry = new Registry()
+  const space = t.mock.method(require('node:fs/promises'), 'statfs', async () => disk(20))
+  observePrivateVolume(registry, 'test-volume')
+  assert.match(await registry.metrics(), /portal_private_files_threshold_percent 80/)
+  space.mock.mockImplementation(async () => { throw new Error('offline') })
+  assert.match(await registry.metrics(), /portal_private_files_threshold_percent -1/)
+})

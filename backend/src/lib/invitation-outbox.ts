@@ -55,7 +55,7 @@ async function activeExpiry(db: Database, task: Task, token: string) {
 function errorStatus(error: unknown, attempt: number) {
   const { responseCode, code } = error as { responseCode?: number; code?: string }
   if (responseCode && responseCode >= 500) return "failed"
-  if ((responseCode && responseCode >= 400) || code === "EDNS") {
+  if ((responseCode && responseCode >= 400) || code === "EDNS" || code === "EPRIVATEFILE") {
     return attempt <= retryMinutes.length ? "retrying" : "failed"
   }
   return "unknown"

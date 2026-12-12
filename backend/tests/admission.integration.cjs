@@ -467,7 +467,7 @@ test("managers share admission, orders and chat while buyers are isolated by com
   assert.equal((await post(managerFiles, admin, payload)).status, 403)
   assert.equal((await post(customerFiles, customer, { ...payload, filename: "../unsafe.pdf" })).status, 400)
   assert.equal((await post(customerFiles, customer, { ...payload, content_base64: "aGVsbG8=" })).status, 400)
-  const largePdf = Buffer.from("%PDF-1.7\n%" + "a".repeat(1024 * 1024) + "\n%%EOF\n").toString("base64")
+  const largePdf = Buffer.from("%PDF-1.7\n%" + "a".repeat(10 * 1024 * 1024) + "\n%%EOF\n").toString("base64")
   assert.equal((await post(customerFiles, customer, { ...payload, content_base64: largePdf })).status, 400)
   assert.equal((await post(customerFiles, customer, { ...payload, order_id: "por_missing" })).status, 404)
   const uploaded = await post(managerFiles, managerA, payload)
@@ -523,7 +523,7 @@ test("managers share admission, orders and chat while buyers are isolated by com
     chunk.writeUInt32BE(crc32(chunk.subarray(4, -4)), chunk.length - 4)
     return Buffer.concat([image.subarray(0, -12), chunk, image.subarray(-12)]).toString("base64")
   }
-  const tooLargePng = await post(customerFiles, customer, { ...screenshot, content_base64: pngWithPadding(1024 * 1024 + 1) })
+  const tooLargePng = await post(customerFiles, customer, { ...screenshot, content_base64: pngWithPadding(10 * 1024 * 1024 + 1) })
   assert.equal(tooLargePng.status, 400)
   changedPng.writeUInt32BE(4097, 16)
   assert.equal((await post(customerFiles, customer, { ...screenshot, content_base64: changedPng.toString("base64") })).status, 400)
@@ -607,15 +607,15 @@ test("managers share admission, orders and chat while buyers are isolated by com
   assert.deepEqual((await call(otherCompanyPath + "/chat/attachments?message_id=" + otherUpload.data.message.id,
     { token: managerA })).data, pdf)
   const maxSizeImage = await post(customerFiles, otherCustomer, { ...ownPayload, request_id: randomUUID(),
-    filename: "max.png", content_base64: pngWithPadding(1024 * 1024) })
+    filename: "max.png", content_base64: pngWithPadding(10 * 1024 * 1024) })
   assert.equal(maxSizeImage.status, 201)
-  assert.equal(maxSizeImage.data.message.attachment.size, 1024 * 1024)
+  assert.equal(maxSizeImage.data.message.attachment.size, 10 * 1024 * 1024)
   const workbook = readFileSync(resolve(__dirname, "fixtures/chat.xlsx"))
   const workbookMime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
   const xlsx = { filename: "Позиции.xlsx", content_base64: workbook.toString("base64") }
   const beforeInvalid = await call(customerChat, { token: customer })
   const zip = readFileSync(resolve(__dirname, "fixtures/chat.zip"))
-  for (const invalidBytes of [zip, Buffer.alloc(1024 * 1024 + 1)]) {
+  for (const invalidBytes of [zip, Buffer.alloc(10 * 1024 * 1024 + 1)]) {
     assert.equal((await post(customerFiles, customer, { ...xlsx, request_id: randomUUID(),
       content_base64: invalidBytes.toString("base64") })).status, 400)
   }

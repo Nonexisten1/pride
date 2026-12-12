@@ -7,9 +7,11 @@ services:
     environment:
       EMAIL_DELIVERY_MODE: ${EMAIL_DELIVERY_MODE:-allowlist}
       MEDUSA_WORKER_MODE: server
+      PRIVATE_FILES_ROOT: /app/private-files
       MEDUSA_FILE_BASE_URL: ${MEDUSA_FILE_BASE_URL:-https://staging-api.gukki-pride.ru/static}
     volumes:
       - medusa-uploads:/app/.medusa/server/static
+      - private-files:/app/private-files
 
   worker:
     image: ${BACKEND_IMAGE:?Set the backend image digest}
@@ -21,6 +23,9 @@ services:
     environment:
       EMAIL_DELIVERY_MODE: ${EMAIL_DELIVERY_MODE:-allowlist}
       MEDUSA_WORKER_MODE: worker
+      PRIVATE_FILES_ROOT: /app/private-files
+    volumes:
+      - private-files:/app/private-files:ro
     depends_on:
       postgres:
         condition: service_healthy
@@ -29,5 +34,7 @@ services:
     restart: unless-stopped
 
 volumes:
+  private-files:
+    name: pride-staging-private-files
   medusa-uploads:
     name: pride-staging-medusa-uploads
