@@ -19,7 +19,7 @@ const messageSchema = z.object({
 }).strict()
 const maxAttachmentBytes = Number(process.env.CHAT_FILE_BYTES ?? 10 * 1024 * 1024)
 const maxImageSide = 4096
-const fileSchema = z.object({
+export const fileSchema = z.object({
   filename: z.string().trim().max(160).regex(/^[^/\\:\p{C}]+\.(?:pdf|jpe?g|png|xlsx|docx)$/iu),
   content_base64: z.string().min(1).max(Math.ceil(maxAttachmentBytes / 3) * 4),
 }).strict()
@@ -43,7 +43,7 @@ export async function chatParticipant(req: MedusaRequest, staff: boolean) {
   return { company_id: company.id, actor_id: actor(req).actor_id, sender_type: "customer" as const }
 }
 
-async function checkOrder(req: MedusaRequest, companyId: string, id?: string) {
+export async function checkOrder(req: MedusaRequest, companyId: string, id?: string) {
   if (!id) return
   const [order] = await admission(req.scope).listOrderRequests({ id, company_id: companyId }, { take: 1 })
   if (!order) throw new MedusaError(MedusaError.Types.NOT_FOUND, "Order not found")
@@ -63,7 +63,7 @@ type FeedRow = {
   attachment_size: number | null
 }
 
-function attachmentContentType(filename: string) {
+export function attachmentContentType(filename: string) {
   switch (filename.slice(filename.lastIndexOf(".") + 1).toLowerCase()) {
     case "pdf": return "application/pdf"
     case "jpg":
@@ -164,7 +164,7 @@ function isBoundedJpeg(bytes: Buffer) {
 }
 
 // shortcut: check file structure and dimensions without decoding or scanning, revisit for inline previews or production uploads.
-async function matchesAttachmentType(bytes: Buffer, type: ReturnType<typeof attachmentContentType>) {
+export async function matchesAttachmentType(bytes: Buffer, type: ReturnType<typeof attachmentContentType>) {
   if (type === docxContentType) return isDocx(bytes)
   if (type === xlsxContentType) return isXlsx(bytes)
   if (type === "image/png") return isBoundedPng(bytes)
@@ -245,6 +245,10 @@ export async function downloadChatAttachment(req: MedusaRequest, res: MedusaResp
   const { message_id, index } = parse(downloadSchema, req.query)
   const [message] = await admission(req.scope).listChatMessages({ id: message_id, company_id: participant.company_id },
     { take: 1, select: ["attachment_name", "attachment_data", "private_files"] })
+  if (message && !staff && await portalDb(req.scope)("portal_obsolete_attachment")
+    .where({ message_id, attachment_index: index }).first()) {
+    throw new MedusaError(MedusaError.Types.NOT_FOUND, "Attachment not found")
+  }
   const stored = (message?.private_files as AttachmentSet | null)?.items[index]
   const name = stored?.filename ?? (index === 0 ? message?.attachment_name : null)
   const contentType = name && attachmentContentType(name)

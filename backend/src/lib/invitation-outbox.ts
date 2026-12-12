@@ -1,13 +1,14 @@
+import { documentMail } from "./documents"
 import { createHmac, randomBytes, randomUUID } from "node:crypto"
 import type { Context } from "@medusajs/framework/types"
 import type AdmissionService from "../modules/admission/service"
 import { tokenHash } from "../modules/admission/policy.cjs"
 import { chatMail } from "./chat-mail"
-import { sendChatMail, sendInvitationMail, sendEventMail, type EventTask } from "./invitation-mail"
+import { sendDocumentMail, sendChatMail, sendInvitationMail, sendEventMail, type EventTask } from "./invitation-mail"
 import type { portalDb } from "./portal-db"
 
 type Database = ReturnType<typeof portalDb>
-type Task = { owner_id?: string; event?: EventTask["event"] | "digest" | "copy"; id: string; role: "customer" | "manager"; email: string; invitation_id: string; attempts: number; started_at: Date }
+type Task = { owner_id?: string; event?: EventTask["event"] | "digest" | "copy" | "document"; id: string; role: "customer" | "manager"; email: string; invitation_id: string; attempts: number; started_at: Date }
 const retryMinutes = [1, 5, 15, 60, 180, 360, 720, 1440]
 
 function mailEnabled(env: NodeJS.ProcessEnv) {
@@ -54,7 +55,7 @@ async function activeExpiry(db: Database, task: Task, token: string) {
 
 function errorStatus(error: unknown, attempt: number) {
   const { responseCode, code } = error as { responseCode?: number; code?: string }
-  if (responseCode && responseCode >= 500) return "failed"
+  if (code === "EMAILSIZE" || (responseCode && responseCode >= 500)) return "failed"
   if ((responseCode && responseCode >= 400) || code === "EDNS" || code === "EPRIVATEFILE") {
     return attempt <= retryMinutes.length ? "retrying" : "failed"
   }
@@ -72,7 +73,10 @@ export async function deliverNextInvitation(db: Database, env: NodeJS.ProcessEnv
     if (!row) return
     const task = trx("portal_invitation_outbox").where({ id: row.id })
     let message
-    if (row.event === "digest" || row.event === "copy") {
+    if (row.event === "document") {
+      const document = await documentMail(trx, row)
+      if (document) message = { email: row.email, document }
+    } else if (row.event === "digest" || row.event === "copy") {
       const entries = await chatMail(trx, row)
       if (entries.length) message = { event: row.event, email: row.email, entries }
     } else if (row.event) {
@@ -102,7 +106,8 @@ export async function deliverNextInvitation(db: Database, env: NodeJS.ProcessEnv
   const { row, message, attempt, started } = claim
   let status: string
   try {
-    const result = "entries" in message ? await sendChatMail(message, env) : "event" in message ? await sendEventMail(message, env) : await send(message, env)
+    const result = "document" in message ? await sendDocumentMail(message, env) :
+      "entries" in message ? await sendChatMail(message, env) : "event" in message ? await sendEventMail(message, env) : await send(message, env)
     status = result === "sent" ? "sent" : "cancelled"
   } catch (error) {
     status = errorStatus(error, attempt)

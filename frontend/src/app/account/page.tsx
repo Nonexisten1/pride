@@ -41,6 +41,7 @@ export default async function Account() {
       <Link href="/cart?tab=history" prefetch={false}>История заказов</Link>
       <Link href="/account/password" prefetch={false}>Сменить пароль</Link>
       <Link href="/account/notifications" prefetch={false}>Уведомления</Link>
+      <a href="/documents">Документы</a>
       <Link href="/chat" prefetch={false}>Переписка компании<LiveChat badge /></Link>
     </nav>
     <section className="panel mb-8" aria-labelledby="account-details">

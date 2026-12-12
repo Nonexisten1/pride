@@ -16,7 +16,7 @@ async function staffGate(req: MedusaRequest, _res: MedusaResponse, next: MedusaN
     !(req.method === "POST" && path === "/admin/portal/password/change") &&
     !(req.method === "GET" && ["/admin/portal/catalog", "/admin/portal/me"].includes(path)) &&
     !/^\/admin\/portal\/applications(?:\/(?:lookup|pca_[a-z0-9]+(?:\/(?:decision|invite))?))?$/.test(path) &&
-    !/^\/admin\/portal\/companies(?:\/[^/]+(?:\/(?:invite|members|disable-member|chat(?:\/(?:attachments|read|copies))?))?)?$/.test(path) &&
+    !/^\/admin\/portal\/companies(?:\/[^/]+(?:\/(?:invite|members|disable-member|documents|chat(?:\/(?:attachments|read|copies))?))?)?$/.test(path) &&
     !/^\/admin\/portal\/orders(?:\/[^/]+(?:\/(?:confirm|pay|ship|documents-sent|messages|proposal))?)?$/.test(path)) throw forbidden()
   next()
 }
@@ -51,6 +51,8 @@ export default defineMiddlewares({ routes: [
   { matcher: "/portal/notifications", middlewares: portalCustomer },
   { matcher: "/portal/catalog", middlewares: [authenticate("customer", ["session", "bearer"]), customerGate] },
   { matcher: "/portal/password/change", method: ["POST"], middlewares: portalCustomer },
+  { matcher: "/portal/documents", middlewares: portalCustomer },
+  { matcher: "/admin/portal/companies/:id/documents", bodyParser: { sizeLimit: "21mb" } },
   { matcher: "/portal/chat", middlewares: portalCustomer },
   { matcher: "/portal/chat/read", middlewares: portalCustomer },
   { matcher: "/portal/chat/attachments", bodyParser: { sizeLimit: "68mb" }, middlewares: portalCustomer },

@@ -14,6 +14,7 @@ test('digest groups unread messages and honors cooldown, full reading and manual
   t.after(async () => { await db.raw('drop schema ?? cascade', [schema]); await db.destroy() })
   await db.raw(`create table portal_chat_message(id text primary key, request_id text, company_id text default 'c', order_id text, actor_id text default 'staff', sender_type text default 'manager',
     text text, created_at timestamptz default now(), attachment_name text, attachment_data text, private_files jsonb, deleted_at timestamptz);
+    create table portal_obsolete_attachment(message_id text, attachment_index integer);
     create table portal_chat_read(actor_id text, message_id text);
     create table portal_order_request(id text, company_id text, author_id text);
     create table portal_company(id text, status text, deleted_at timestamptz);
@@ -56,4 +57,9 @@ test('digest groups unread messages and honors cooldown, full reading and manual
   assert.deepEqual(await chatMail(db,tasks[0]), [])
   await send('four'); await age(); await queueDigests(db)
   assert.equal((await digests()).length,2)
+  const copy = await db('portal_invitation_outbox').where({event:'copy',invitation_id:'copied'}).first()
+  assert.equal((await chatMail(db,copy)).length,1)
+  await db('portal_obsolete_attachment').insert({message_id:'copied',attachment_index:1})
+  assert.deepEqual(await chatMail(db,copy),[])
+  await assert.rejects(copyMessage(db,viewer,'copied',['m'],randomUUID()))
 })

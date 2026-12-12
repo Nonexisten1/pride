@@ -32,6 +32,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
   return <>
     <div className="flex flex-wrap gap-5">
       <Link href="/orders" prefetch={false}>Все заявки</Link>
+      <Link href={`/documents?order_id=${id}`} prefetch={false}>Документы заявки</Link>
       <Link href={`/chat?order_id=${id}`} prefetch={false}>Переписка по заявке<LiveChat /></Link>
     </div>
     <h1 className="mt-4">Заявка</h1>
