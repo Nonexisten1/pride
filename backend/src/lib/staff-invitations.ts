@@ -1,4 +1,5 @@
-import { createHash, randomBytes } from "node:crypto"
+import { issueInvitation } from "./invitation-outbox"
+import { createHash } from "node:crypto"
 import type { MedusaRequest } from "@medusajs/framework/http"
 import type { IAuthModuleService, IUserModuleService } from "@medusajs/framework/types"
 import { Modules } from "@medusajs/framework/utils"
@@ -67,14 +68,14 @@ export async function manageStaffInvitation(req: MedusaRequest) {
     if ((await auth.listProviderIdentities({ provider: "emailpass", entity_id: email }, { take: 1 })).length) {
       return { email, status: "email_in_use" }
     }
-    const token = randomBytes(32).toString("hex")
     const expires_at = new Date(Date.now() + 72 * 3600000)
-    const data = { token_hash: tokenHash(token), expires_at }
-    checkLock(signal)
-    const issued = invitation
-      ? await service.updateStaffInvitations({ id: invitation.id, ...data })
-      : await service.createStaffInvitations({ email, ...data })
-    return { email, status: "pending", token, expires_at, invitation_id: issued.id }
+    const { token, id } = await issueInvitation(service, "manager", email, (hash, context) => {
+      checkLock(signal)
+      const data = { token_hash: hash, expires_at }
+      return invitation ? service.updateStaffInvitations({ id: invitation.id, ...data }, context)
+        : service.createStaffInvitations({ email, ...data }, context)
+    })
+    return { email, status: "pending", token, expires_at, invitation_id: id }
   })
 }
 

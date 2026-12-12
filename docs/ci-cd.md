@@ -95,7 +95,7 @@ Grafana сохраняет настройки в томе `grafana-data`. Prom++
 В GitHub Environment `staging` задайте переменную `SMTP_USER` (полный адрес
 Gmail) и секрет `SMTP_PASSWORD` (пароль приложения Google без пробелов).
 Job выкладки передаёт их по SSH в закрытый файл `.smtp.env` на VPS. Compose
-читает этот файл только для бекенда. Для этой конфигурации нужен Compose v2.24
+передаёт этот файл серверу и обработчику Medusa. Для этой конфигурации нужен Compose v2.24
 или новее. GitHub Actions не использует Gmail в проверках PR: интеграционные
 тесты отправляют письма в локальный тестовый ящик Mailpit.
 
@@ -104,6 +104,60 @@ Job выкладки передаёт их по SSH в закрытый файл
 Отдельно проверьте ручной сброс из резервной записи администратора. Обычный
 smoke пароли не меняет и писем не отправляет. Если оба параметра SMTP убраны
 из Environment, следующая выкладка отключит отправку на staging.
+
+### Приглашения на staging
+
+Сервер создаёт приглашение и запись в очереди одной транзакцией. Worker из
+того же образа проверяет очередь каждые 10 секунд. При первом деплое скрипт
+создаёт на VPS закрытый файл `.env.invitation` с ключом `INVITATION_MAIL_KEY`.
+Сохраните его отдельно от дампа. Без исходного ключа Worker не восстановит
+ссылки из очереди. Ручная передача ссылки при выдаче остаётся доступной.
+
+В `staging.env` задайте один из режимов и пересоздайте `backend` и `worker`:
+
+- `EMAIL_DELIVERY_MODE=allowlist` (по умолчанию): укажите тестовые адреса
+  через запятую в `EMAIL_ALLOWED_RECIPIENTS`. Пустой список запрещает отправку.
+- `EMAIL_DELIVERY_MODE=redirect`: укажите один тестовый адрес в `EMAIL_REDIRECT_TO`.
+  Только он получит действующие ссылки. Используйте исключительно тестовые данные.
+
+Эти настройки относятся к приглашениям, а не к восстановлению пароля.
+Проверьте на разрешённом ящике тему с `[STAGING]`, переход к активации и вход.
+Заблокированное письмо не отправится после смены настроек: выдайте новую ссылку.
+
+Локально используйте `capture` и Mailpit по примеру `backend/.env.example`.
+Без режима доступна только ручная выдача. Для проверки очереди запустите
+из `backend` с тестовой PostgreSQL и установленными зависимостями:
+
+```bash
+TEST_DATABASE_URL="$DATABASE_URL" node --test tests/invitation-outbox.integration.cjs
+```
+
+### Восстановление очереди приглашений
+
+Перед восстановлением остановите Worker и задайте `EMAIL_RECOVERY_PAUSED=true`
+в `staging.env`. Для физического снимка VPS исключите автозапуск Worker до
+проверки: такой снимок сохраняет и разрешение. Дампы `deploy/staging.sh` не
+содержат разрешения. Штатный перезапуск не сбрасывает его.
+
+В восстановленной базе выполните от имени администратора:
+
+```sql
+UPDATE portal_mail_control SET paused = true;
+SELECT id, role, created_at, status, attempts FROM portal_invitation_outbox
+WHERE status IN ('pending', 'retrying', 'processing', 'unknown') ORDER BY created_at;
+```
+
+Сверьте операции с почтовым провайдером. Для уже отправленных или спорных
+заданий в `pending` и `retrying` установите `status = 'cancelled'` по их `id`.
+`unknown` не повторяется автоматически. Только после проверки разрешите отправку:
+
+```sql
+INSERT INTO portal_mail_control (paused, approved_table)
+VALUES (false, 'portal_mail_control'::regclass)
+ON CONFLICT (singleton) DO UPDATE SET paused = false, approved_table = excluded.approved_table;
+```
+
+Уберите паузу в `staging.env` и пересоздайте Worker.
 
 ## Локальные проверки перед PR
 

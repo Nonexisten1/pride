@@ -11,6 +11,12 @@ type CartManager = { execute: (sql: string, params: unknown[]) => Promise<{ id: 
 
 export default class AdmissionService extends MedusaService({ Company, CompanyMember, StaffMember, StaffInvitation, OrderRequest, ChatMessage }) {
   @InjectTransactionManager()
+  async withInvitationOutbox<T>(save: (context: Context<CartManager>) => Promise<T>,
+    @MedusaContext() context: Context<CartManager> = {}) {
+    return save(context)
+  }
+
+  @InjectTransactionManager()
   async saveCartState(memberId: string, revision: string | null, cart: Record<string, unknown>,
     @MedusaContext() context: Context<CartManager> = {}) {
     const rows = await context.transactionManager!.execute(`

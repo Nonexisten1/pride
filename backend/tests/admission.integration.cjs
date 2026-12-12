@@ -27,6 +27,23 @@ const login = async (email, password, actor = "user") => {
   assert.equal(result.status, 200, "Fixture login failed")
   return result.data.token
 }
+
+async function checkInvitationMail(email, path, token) {
+  if (process.env.EMAIL_DELIVERY_MODE !== "capture") return
+  const api = `${process.env.MAIL_TEST_API}/api/v1`
+  const link = `${process.env.PASSWORD_RESET_ORIGIN}${path}#${token}`
+  const read = async url => (await fetch(url, { signal: AbortSignal.timeout(3000) })).json()
+  for (let attempt = 0; attempt < 60; attempt++) {
+    const { messages } = await read(`${api}/messages`)
+    for (const item of messages.filter(m => m.To.some(to => to.Address === email))) {
+      const { Text, HTML } = await read(`${api}/message/${item.ID}`)
+      if (Text.includes(link) && HTML.includes(link)) return
+    }
+    await new Promise(resolve => setTimeout(resolve, 500))
+  }
+  assert.fail(`Missing current invitation in Mailpit for ${path}`)
+}
+
 test("managers share admission, orders and chat while buyers are isolated by company", async () => {
   for (let attempt = 0; attempt < 40; attempt++) {
     try { if ((await call("/health")).status === 200) break } catch (error) { if (attempt === 39) throw error }
@@ -150,6 +167,7 @@ test("managers share admission, orders and chat while buyers are isolated by com
   assert.equal((await applicationAction(appPath, "invite", managerA, {})).status, 409)
   const current = await applicationAction(appPath, "invite", managerB, { replace: true })
   assert.equal(current.status, 200)
+  await checkInvitationMail(email, "/activate", current.data.token)
   const joinedEmail = `joined-${randomUUID()}@example.test`
   assert.equal((await call("/portal/applications", { method: "POST", body: { ...application, email: joinedEmail, inn: reviewedInn } })).status, 202)
   const joinedPath = `/admin/portal/applications/${(await listFor(joinedEmail)).data.applications[0].id}`
@@ -631,6 +649,7 @@ test("staff invitations preserve a live link until replacement, revoke it, and a
   assert.equal((await accept(replaced.data.token)).status, 400)
 
   const current = await manage("issue")
+  await checkInvitationMail(email, "/staff/activate", current.data.token)
   const attempts = await Promise.all([accept(current.data.token), accept(current.data.token)])
   assert.deepEqual(attempts.map(result => result.status).sort(), [200, 400])
   const employee = await login(email, password)
