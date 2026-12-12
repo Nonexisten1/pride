@@ -50,6 +50,7 @@ async function delivery(t, role, attempts, error) {
 for (const [error, status] of [
   [{ code: 'ECONNECTION', command: 'CONN' }, 'unknown'],
   [{ code: 'ETIMEDOUT' }, 'unknown'],
+  [{ code: 'EPARTIALMAIL', cause: {responseCode: 450} }, 'unknown'],
   [{ code: 'EDNS' }, 'retrying'],
   [{ code: "EPRIVATEFILE" }, "retrying"],
   [{ responseCode: 550 }, 'failed'],
@@ -102,7 +103,7 @@ test('SMTP diagnostics expose only safe categories without addresses or links', 
   const {failureReason} = require('../src/lib/invitation-outbox.ts')
   const response = 'buyer@example.test https://example.test/?token=secret'
   for (const [error,expected] of [[{responseCode:550},'smtp_rejected'],[{responseCode:451},'smtp_temporary'],
-    [{code:'EDNS'},'dns'],[{code:'EMAILSIZE'},'size'],[{code:'EPRIVATEFILE'},'attachment'],[{},'uncertain']]) {
+    [{code:'EDNS'},'dns'],[{code:'EMAILSIZE'},'size'],[{code:'EPRIVATEFILE'},'attachment'],[{code:'EPARTIALMAIL'},'partial'],[{},'uncertain']]) {
     assert.equal(failureReason({...error,response}),expected)
   }
 })

@@ -55,6 +55,7 @@ async function activeExpiry(db: Database, task: Task, token: string) {
 
 export function failureReason(error: unknown) {
   const { responseCode, code } = (error ?? {}) as { responseCode?: number; code?: string }
+  if (code === "EPARTIALMAIL") return "partial"
   if (code === "EMAILSIZE") return "size"
   if (responseCode && responseCode >= 500) return "smtp_rejected"
   if (responseCode && responseCode >= 400) return "smtp_temporary"
@@ -65,7 +66,7 @@ export function failureReason(error: unknown) {
 
 function errorStatus(reason: string, attempt: number) {
   if (reason === "size" || reason === "smtp_rejected") return "failed"
-  if (reason === "uncertain") return "unknown"
+  if (reason === "uncertain" || reason === "partial") return "unknown"
   return attempt <= retryMinutes.length ? "retrying" : "failed"
 }
 

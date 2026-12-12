@@ -13,6 +13,7 @@ const events: Record<string, string> = {
   disabled: "Отключение доступа", copy: "Копия сообщения", digest: "Сводка", document: "Документ",
 }
 const reasons: Record<string, string> = {
+  partial: "SMTP принял только часть писем. Проверьте отправку у провайдера.",
   smtp_rejected: "Отказ SMTP", smtp_temporary: "Временный отказ SMTP", dns: "Ошибка DNS",
   size: "Превышен размер письма", attachment: "Вложение недоступно", uncertain: "Нет подтверждения SMTP",
 }
