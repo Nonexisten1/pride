@@ -7,7 +7,7 @@ cd "$2"
 export BACKEND_IMAGE=$3 FRONTEND_IMAGE=$4
 grafana_url=${5:--}
 compose=(docker compose --env-file staging.env -f compose.yaml -f uploads.compose.yaml)
-services=(backend frontend)
+services=(backend worker frontend)
 monitoring=(prompp grafana node-exporter container-metrics)
 upload_dir=/app/.medusa/server/static
 upload_volume=pride-staging-medusa-uploads
@@ -72,11 +72,17 @@ replace_backend() (
       fi
     fi
   fi
-  "${compose[@]}" up -d --wait --wait-timeout 120 backend frontend
+  "${compose[@]}" up -d --wait --wait-timeout 120 backend worker frontend
 )
 
 case "$mode" in
   deploy)
+    if [[ ! -e .env.invitation ]]; then
+      key=$(openssl rand -hex 32)
+      printf 'INVITATION_MAIL_KEY=%s\n' "$key" > .env.invitation.tmp
+      mv -T -- .env.invitation.tmp .env.invitation
+    fi
+    grep -Eq '^INVITATION_MAIL_KEY=[a-f0-9]{64}$' .env.invitation
     mv -fT -- .uploads.compose.yaml.pending uploads.compose.yaml
     if [[ "$grafana_url" != - ]]; then
       bundle=${6:?Monitoring bundle is required}
@@ -104,7 +110,7 @@ case "$mode" in
     "${compose[@]}" up -d --wait --wait-timeout 120 postgres dragonfly
     mkdir -p backups
     backup="backups/pre-migration-$(date -u +%Y%m%dT%H%M%S)-$$.dump"
-    "${compose[@]}" exec -T postgres sh -c 'pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' > "$backup.partial"
+    "${compose[@]}" exec -T postgres sh -c 'pg_dump -Fc --exclude-table-data=public.portal_mail_control -U "$POSTGRES_USER" "$POSTGRES_DB"' > "$backup.partial"
     mv -- "$backup.partial" "$backup"
     verify_backup "$backup"
     "${compose[@]}" run --rm backend /app/node_modules/@medusajs/cli/cli.js db:migrate
@@ -118,8 +124,9 @@ case "$mode" in
     fi
     ;;
   smoke)
-    for service in backend frontend; do
+    for service in backend worker frontend; do
       key="${service^^}_IMAGE"
+      if [[ "$service" == worker ]]; then key=BACKEND_IMAGE; fi
       container=$("${compose[@]}" ps -q "$service")
       [[ -n "$container" ]]
       [[ $(docker inspect -f '{{.State.Running}} {{.Config.Image}}' "$container") == "true ${!key}" ]]

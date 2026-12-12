@@ -1,12 +1,32 @@
 services:
   backend:
     env_file:
+      - path: .env.invitation
       - path: .smtp.env
         required: false
     environment:
+      EMAIL_DELIVERY_MODE: ${EMAIL_DELIVERY_MODE:-allowlist}
+      MEDUSA_WORKER_MODE: server
       MEDUSA_FILE_BASE_URL: ${MEDUSA_FILE_BASE_URL:-https://staging-api.gukki-pride.ru/static}
     volumes:
       - medusa-uploads:/app/.medusa/server/static
+
+  worker:
+    image: ${BACKEND_IMAGE:?Set the backend image digest}
+    env_file:
+      - path: staging.env
+      - path: .env.invitation
+      - path: .smtp.env
+        required: false
+    environment:
+      EMAIL_DELIVERY_MODE: ${EMAIL_DELIVERY_MODE:-allowlist}
+      MEDUSA_WORKER_MODE: worker
+    depends_on:
+      postgres:
+        condition: service_healthy
+      dragonfly:
+        condition: service_healthy
+    restart: unless-stopped
 
 volumes:
   medusa-uploads:

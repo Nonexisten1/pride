@@ -1,4 +1,5 @@
-import { randomBytes, createHash } from "node:crypto"
+import { issueInvitation } from "./invitation-outbox"
+import { createHash } from "node:crypto"
 import type { MedusaContainer, IAuthModuleService, ICustomerModuleService, ILockingModule, IUserModuleService } from "@medusajs/framework/types"
 import type { MedusaRequest, AuthenticatedMedusaRequest } from "@medusajs/framework/http"
 import { MedusaError, Modules } from "@medusajs/framework/utils"
@@ -100,12 +101,13 @@ export async function companyAction(req: MedusaRequest, id: string, action: stri
       if ((await auth.listProviderIdentities({ provider: "emailpass", entity_id: email })).length) {
         throw invalid("Email is already registered")
       }
-      const token = randomBytes(32).toString("hex")
       const expires_at = new Date(Date.now() + 72 * 3600000)
-      checkLock(signal)
-      const invitation = { invitation_hash: tokenHash(token), invitation_expires_at: expires_at }
-      if (member) await service.updateCompanyMembers({ id: member.id, ...invitation })
-      else await service.createCompanyMembers({ company_id: id, email, ...invitation })
+      const { token } = await issueInvitation(service, "customer", email, (hash, context) => {
+        checkLock(signal)
+        const invitation = { invitation_hash: hash, invitation_expires_at: expires_at }
+        return member ? service.updateCompanyMembers({ id: member.id, ...invitation }, context)
+          : service.createCompanyMembers({ company_id: id, email, ...invitation }, context)
+      })
       return { token, email, expires_at }
     }
     if (action === "disable-member") {

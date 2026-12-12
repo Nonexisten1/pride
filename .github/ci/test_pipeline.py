@@ -213,12 +213,21 @@ class PipelineTest(unittest.TestCase):
         self.assertIn('fi | ssh', deploy["run"])
         self.assertNotIn("secrets.SMTP_PASSWORD", deploy["run"])
         config = yaml.safe_load((root / "deploy/uploads.compose.yaml").read_text(encoding="utf-8"))
-        self.assertEqual(set(config["services"]), {"backend"})
-        self.assertEqual(config["services"]["backend"]["env_file"], [{"path": ".smtp.env", "required": False}])
+        self.assertEqual(set(config["services"]), {"backend", "worker"})
+        worker = config["services"]["worker"]
+        self.assertEqual(worker["environment"]["MEDUSA_WORKER_MODE"], "worker")
+        self.assertEqual(config["services"]["backend"]["environment"]["MEDUSA_WORKER_MODE"], "server")
+        self.assertIn({"path": ".smtp.env", "required": False}, worker["env_file"])
+        self.assertNotIn("ports", worker)
+        for service in config["services"].values():
+            self.assertIn({"path": ".smtp.env", "required": False}, service["env_file"])
+            self.assertIn({"path": ".env.invitation"}, service["env_file"])
+            self.assertEqual(service["environment"]["EMAIL_DELIVERY_MODE"], "${EMAIL_DELIVERY_MODE:-allowlist}")
 
     def test_staging_verifies_backup_before_migrating(self):
         root = Path(__file__).resolve().parents[2]
         staging = (root / "deploy/staging.sh").read_text(encoding="utf-8")
+        self.assertIn("--exclude-table-data=public.portal_mail_control", staging)
         self.assertIn("pg_restore --exit-on-error", staging)
         self.assertIn('dropdb "$restore_db"', staging)
         self.assertLess(staging.index('verify_backup "$backup"'), staging.index("db:migrate"))

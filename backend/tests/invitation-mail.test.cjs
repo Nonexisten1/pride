@@ -1,0 +1,72 @@
+const assert = require('node:assert/strict')
+const { createServer } = require('node:net')
+const { once } = require('node:events')
+const { test } = require('node:test')
+require('ts-node/register/transpile-only')
+const { sendInvitationMail } = require('../src/lib/invitation-mail.ts')
+
+const invitation = { role: 'customer', email: 'buyer@example.test', token: 'a'.repeat(64), expiresAt: new Date('2035-01-01') }
+
+async function inbox(t) {
+  const messages = []
+  const server = createServer(socket => {
+    let input = ''
+    let data = false
+    const message = { recipients: [], body: '' }
+    socket.setEncoding('utf8')
+    socket.write('220 test inbox\r\n')
+    socket.on('data', chunk => {
+      input += chunk
+      while (input.includes('\r\n')) {
+        const end = input.indexOf('\r\n')
+        const line = input.slice(0, end)
+        input = input.slice(end + 2)
+        if (data && line !== '.') { message.body += line + '\n'; continue }
+        if (line === '.') { messages.push(message); data = false }
+        if (line.startsWith('RCPT TO:')) message.recipients.push(line)
+        if (line === 'DATA') data = true
+        socket.write(data ? '354 go ahead\r\n' : '250 OK\r\n')
+      }
+    })
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => server.close())
+  const env = { SMTP_HOST: '127.0.0.1', SMTP_PORT: String(server.address().port), PASSWORD_RESET_ORIGIN: 'http://127.0.0.1:3000' }
+  return { env, messages }
+}
+
+test('no delivery without an explicit mode, exact allowed address and valid invitation', async t => {
+  const { env, messages } = await inbox(t)
+  for (const settings of [{}, { EMAIL_DELIVERY_MODE: 'allowlist' }, { EMAIL_DELIVERY_MODE: 'allowlist', EMAIL_ALLOWED_RECIPIENTS: 'other@example.test' }, { EMAIL_DELIVERY_MODE: 'redirect', EMAIL_REDIRECT_TO: 'one@example.test,two@example.test' }]) {
+    assert.equal(await sendInvitationMail(invitation, { ...env, ...settings }), 'blocked')
+  }
+  const capture = { ...env, EMAIL_DELIVERY_MODE: 'capture' }
+  assert.equal(await sendInvitationMail({ ...invitation, expiresAt: new Date(0) }, capture), 'expired')
+  assert.equal(await sendInvitationMail({ ...invitation, email: 'a@example.test,b@example.test' }, capture), 'blocked')
+  assert.deepEqual(messages, [])
+})
+
+for (const [role, mode, path, recipient] of [
+  ['customer', 'allowlist', 'activate', invitation.email],
+  ['manager', 'redirect', 'staff/activate', 'demo@example.test'],
+  ['manager', 'capture', 'staff/activate', invitation.email],
+]) {
+  test(`${mode}: SMTP receives a single ${role} invitation with both activation links`, async t => {
+    const { env, messages } = await inbox(t)
+    const status = await sendInvitationMail({ ...invitation, role }, { ...env, EMAIL_DELIVERY_MODE: mode,
+      EMAIL_ALLOWED_RECIPIENTS: 'other@example.test, BUYER@example.test', EMAIL_REDIRECT_TO: 'demo@example.test' })
+    assert.equal(status, 'sent')
+    assert.equal(messages.length, 1)
+    const { recipients, body } = messages[0]
+    assert.deepEqual(recipients, [`RCPT TO:<${recipient}>`])
+    if (mode === 'redirect') assert.ok(!body.includes(invitation.email))
+    const parts = body.split(/Content-Type: text\/(?:plain|html);/i).slice(1)
+    assert.equal(parts.length, 2)
+    for (const part of parts) {
+      const encoded = part.split('\n\n')[1].split('\n--')[0]
+      const decoded = Buffer.from(encoded, 'base64').toString()
+      assert.ok(decoded.includes(`http://127.0.0.1:3000/${path}#${invitation.token}`))
+    }
+  })
+}

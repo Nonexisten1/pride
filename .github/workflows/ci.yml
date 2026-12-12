@@ -347,7 +347,10 @@ jobs:
           SMTP_PORT: '1025'
           NODE_EXTRA_CA_CERTS: ${{ runner.temp }}/mailpit-tls/cert.pem
           MAIL_TEST_API: http://127.0.0.1:8025
+          EMAIL_DELIVERY_MODE: capture
         run: |
+          export INVITATION_MAIL_KEY="$(openssl rand -hex 32)"
+          TEST_DATABASE_URL="$DATABASE_URL" node --test tests/invitation-outbox.integration.cjs
           bun run dev > "$RUNNER_TEMP/medusa.log" 2>&1 &
           server_pid=$!
           trap 'kill "$server_pid" 2>/dev/null || true' EXIT

@@ -1,0 +1,110 @@
+import { createHmac, randomBytes, randomUUID } from "node:crypto"
+import type { Context } from "@medusajs/framework/types"
+import type AdmissionService from "../modules/admission/service"
+import { tokenHash } from "../modules/admission/policy.cjs"
+import { sendInvitationMail } from "./invitation-mail"
+import type { portalDb } from "./portal-db"
+
+type Database = ReturnType<typeof portalDb>
+type Task = { id: string; role: "customer" | "manager"; email: string; invitation_id: string; attempts: number; started_at: Date }
+const retryMinutes = [1, 5, 15, 60, 180, 360, 720, 1440]
+
+function mailEnabled(env: NodeJS.ProcessEnv) {
+  return ["capture", "allowlist", "redirect"].includes(env.EMAIL_DELIVERY_MODE ?? "")
+}
+
+// The database holds only the random delivery ID and the existing invitation hash.
+function deriveToken({ id, role, email }: Pick<Task, "id" | "role" | "email">, env: NodeJS.ProcessEnv) {
+  const key = env.INVITATION_MAIL_KEY
+  if (!key || !/^[a-f0-9]{64}$/i.test(key)) throw Error("Invalid invitation mail key")
+  return createHmac("sha256", Buffer.from(key, "hex")).update(`${id}:${role}:${email}`).digest("hex")
+}
+
+export async function issueInvitation(service: AdmissionService, role: Task["role"], email: string,
+  save: (hash: string, context?: Context) => Promise<{ id: string }>, env = process.env) {
+  if (!mailEnabled(env)) {
+    const token = randomBytes(32).toString("hex")
+    const issued = await save(tokenHash(token))
+    return { token, id: issued.id }
+  }
+  const id = randomUUID()
+  const token = deriveToken({ id, role, email }, env)
+  return service.withInvitationOutbox(async context => {
+    const issued = await save(tokenHash(token), context)
+    await context.transactionManager!.execute(`insert into portal_invitation_outbox
+      (id, role, email, invitation_id) values (?, ?, ?, ?)`, [id, role, email, issued.id])
+    return { token, id: issued.id }
+  })
+}
+
+async function activeExpiry(db: Database, task: Task, token: string) {
+  const hash = tokenHash(token)
+  if (task.role === "manager") {
+    const row = await db("portal_staff_invitation").where({ id: task.invitation_id, email: task.email,
+      token_hash: hash, deleted_at: null }).first("expires_at")
+    return row?.expires_at
+  }
+  const row = await db("portal_company_member as m").join("portal_company as c", "c.id", "m.company_id")
+    .where({ "m.id": task.invitation_id, "m.email": task.email, "m.invitation_hash": hash, "m.customer_id": null,
+      "m.deleted_at": null, "m.disabled_at": null, "c.deleted_at": null, "c.status": "approved" })
+    .first("m.invitation_expires_at")
+  return row?.invitation_expires_at
+}
+
+function errorStatus(error: unknown, attempt: number) {
+  const { responseCode, code } = error as { responseCode?: number; code?: string }
+  if (responseCode && responseCode >= 500) return "failed"
+  if ((responseCode && responseCode >= 400) || code === "EDNS") {
+    return attempt <= retryMinutes.length ? "retrying" : "failed"
+  }
+  return "unknown"
+}
+
+export async function deliverNextInvitation(db: Database, env: NodeJS.ProcessEnv, send = sendInvitationMail) {
+  if (!mailEnabled(env) || env.EMAIL_RECOVERY_PAUSED === "true") return false
+  const claim = await db.transaction(async trx => {
+    const approved = await trx("portal_mail_control").where({ paused: false })
+      .whereRaw("approved_table = tableoid").forShare().first()
+    if (!approved) return
+    const row: Task | undefined = await trx("portal_invitation_outbox").whereIn("status", ["pending", "retrying"])
+      .where("next_at", "<=", trx.fn.now()).orderBy("next_at").forUpdate().skipLocked().first()
+    if (!row) return
+    const token = deriveToken(row, env)
+    const expiry = await activeExpiry(trx, row, token)
+    const task = trx("portal_invitation_outbox").where({ id: row.id })
+    if (!expiry || new Date(expiry).getTime() <= Date.now()) {
+      await task.update({ status: "cancelled" })
+      return null
+    }
+    const attempt = row.attempts + 1
+    const started = row.started_at ?? new Date()
+    await task.update({ status: "processing", attempts: attempt, started_at: started })
+    await trx("portal_invitation_attempt").insert({ delivery_id: row.id, attempt, status: "processing" })
+    return { row, token, attempt, started, expiresAt: new Date(expiry) }
+  })
+  if (!claim) return claim === null
+  const { row, token, attempt, started, expiresAt } = claim
+  let status: string
+  try {
+    const result = await send({ role: row.role, email: row.email, token, expiresAt }, env)
+    status = result === "sent" ? "sent" : "cancelled"
+  } catch (error) {
+    status = errorStatus(error, attempt)
+  }
+  const next = status === "retrying" ? new Date(started.getTime() + retryMinutes[attempt - 1] * 60000) : undefined
+  await db.transaction(async trx => {
+    await trx("portal_invitation_outbox").where({ id: row.id }).update({ status, next_at: next })
+    await trx("portal_invitation_attempt").where({ delivery_id: row.id, attempt }).update({ status })
+  })
+  return true
+}
+
+// A crash after SMTP accepted DATA cannot be distinguished from an unsent message.
+export async function recoverInterruptedInvitations(db: Database) {
+  await db.raw(`with interrupted as (
+    update portal_invitation_attempt set status = 'unknown'
+    where status = 'processing' and started_at < now() - interval '5 minutes'
+    returning delivery_id, attempt
+  ) update portal_invitation_outbox d set status = 'unknown' from interrupted i
+    where d.id = i.delivery_id and d.attempts = i.attempt and d.status = 'processing'`)
+}
