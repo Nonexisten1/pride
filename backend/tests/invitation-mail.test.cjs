@@ -7,7 +7,7 @@ const { sendInvitationMail } = require('../src/lib/invitation-mail.ts')
 
 const invitation = { role: 'customer', email: 'buyer@example.test', token: 'a'.repeat(64), expiresAt: new Date('2035-01-01') }
 
-async function inbox(t) {
+async function inbox(t, rejectAfter = Infinity) {
   const messages = []
   const server = createServer(socket => {
     let input = ''
@@ -22,7 +22,11 @@ async function inbox(t) {
         const line = input.slice(0, end)
         input = input.slice(end + 2)
         if (data && line !== '.') { message.body += line + '\n'; continue }
-        if (line === '.') { messages.push(message); data = false }
+        if (line === '.') {
+          data = false
+          if (messages.length >= rejectAfter) { socket.write('450 temporary failure\r\n'); continue }
+          messages.push(message)
+        }
         if (line.startsWith('RCPT TO:')) message.recipients.push(line)
         if (line === 'DATA') data = true
         socket.write(data ? '354 go ahead\r\n' : '250 OK\r\n')
@@ -141,4 +145,23 @@ test('document mail delivers verified original bytes, cancellation omits them an
   assert.equal(await sendDocumentMail(task,config),'sent')
   assert.equal(messages.length,2)
   assert.doesNotMatch(messages[1].body,/attachment;/)
+})
+
+test('chat copies split by encoded size, preflight the last file and never replay accepted parts', async t => {
+  const { sendChatMail } = require('../src/lib/invitation-mail.ts')
+  const entry = (name, size) => ({text: 'quote', attachment_name: name, attachment_data: Buffer.alloc(size, 65).toString('base64')})
+  const send = (env, size) => sendChatMail({email: invitation.email, event: 'copy',
+    entries: [entry('a.pdf', 3000), entry('b.pdf', size)]}, {...env, EMAIL_DELIVERY_MODE: 'capture', EMAIL_MESSAGE_BYTES: '7000'})
+  const {env, messages} = await inbox(t)
+  await assert.rejects(send(env, 6000), {code: 'EMAILSIZE'})
+  assert.equal(messages.length, 0)
+  assert.equal(await send(env, 3000), 'sent')
+  assert.equal(messages.length, 2)
+  assert.match(messages[0].body, /attachment; filename=a.pdf/)
+  assert.match(messages[1].body, /attachment; filename=b.pdf/)
+  const partial = await inbox(t, 1)
+  await assert.rejects(send(partial.env, 3000), {code: 'EPARTIALMAIL'})
+  assert.equal(partial.messages.length, 1)
+  const rejected = await inbox(t, 0)
+  await assert.rejects(send(rejected.env, 3000), {responseCode: 450})
 })
