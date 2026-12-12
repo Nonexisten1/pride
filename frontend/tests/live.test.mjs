@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import WebSocket from 'ws'
-import { liveServer } from '../live.mjs'
+import { liveServer } from '../src/live.mjs'
 
 test('live socket refuses other origins and closes on revoked access', async () => {
   let authorized = true

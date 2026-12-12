@@ -8,5 +8,4 @@
 !src/**
 !public
 !public/**
-!live.mjs
 !start-live.mjs

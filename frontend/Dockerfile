@@ -26,6 +26,7 @@ COPY --from=build --chown=65532:65532 /app/.next/static ./.next/static
 COPY --from=build --chown=65532:65532 /app/public ./public
 COPY --from=build --chown=65532:65532 /runtime-cache/ ./.next/cache/
 COPY --from=build --chown=65532:65532 /app/node_modules/ws ./node_modules/ws
-COPY --from=build --chown=65532:65532 /app/live.mjs /app/start-live.mjs ./
+COPY --from=build --chown=65532:65532 /app/start-live.mjs ./
+COPY --from=build --chown=65532:65532 /app/src/live.mjs ./src/
 EXPOSE 3000
 CMD ["--import", "./start-live.mjs", "server.js"]
