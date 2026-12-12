@@ -43,6 +43,7 @@ export default async function Staff({ searchParams }: { searchParams: Promise<{ 
     <nav aria-label="Разделы для сотрудников" className="mb-5 flex flex-wrap gap-5">
       <a href={companiesView ? "/staff" : "/staff?view=companies"}>{companiesView ? "Все заявки" : "Реестр компаний"}</a>
       <a href="/staff/password">Сменить пароль</a>
+      {!administrator && <a href="/staff/notifications">Уведомления</a>}
       <a href="/staff/orders">Заказы покупателей</a>
       {administrator && <a href="/staff/team">Сотрудники продавца</a>}
     </nav>

@@ -28,13 +28,35 @@ const login = async (email, password, actor = "user") => {
   return result.data.token
 }
 
+async function checkEvents(email, expected) {
+  if (process.env.EMAIL_DELIVERY_MODE !== "capture") return
+  const api = `${process.env.MAIL_TEST_API}/api/v1`
+  const found = new Map()
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const { messages } = await (await fetch(`${api}/messages?limit=500`)).json()
+    for (const item of messages) {
+      if (found.has(item.ID) || !item.To.some(to => to.Address === email)) continue
+      const { Text } = await (await fetch(`${api}/message/${item.ID}`)).json()
+      found.set(item.ID, { subject: item.Subject, text: Text })
+    }
+    const counts = expected.map(([title, id = ""]) => Array.from(found.values()).filter(
+      mail => mail.subject === `Pride: ${title}` && mail.text.includes(id)).length)
+    if (counts.every((count, i) => count >= (expected[i][2] ?? 1))) {
+      assert.deepEqual(counts, expected.map(([, , count = 1]) => count))
+      return
+    }
+    await new Promise(resolve => setTimeout(resolve, 500))
+  }
+  assert.fail(`Missing notification: ${expected.map(([title]) => title).join(", ")}`)
+}
+
 async function checkInvitationMail(email, path, token) {
   if (process.env.EMAIL_DELIVERY_MODE !== "capture") return
   const api = `${process.env.MAIL_TEST_API}/api/v1`
   const link = `${process.env.PASSWORD_RESET_ORIGIN}${path}#${token}`
   const read = async url => (await fetch(url, { signal: AbortSignal.timeout(3000) })).json()
   for (let attempt = 0; attempt < 60; attempt++) {
-    const { messages } = await read(`${api}/messages`)
+    const { messages } = await read(`${api}/messages?limit=500`)
     for (const item of messages.filter(m => m.To.some(to => to.Address === email))) {
       const { Text, HTML } = await read(`${api}/message/${item.ID}`)
       if (Text.includes(link) && HTML.includes(link)) return
@@ -332,6 +354,11 @@ test("managers share admission, orders and chat while buyers are isolated by com
   assert.equal((await accept({ token: oldTeammateInvite.data.token, password })).status, 400)
   assert.equal((await accept({ token: pendingInvite.data.token, password })).status, 201)
   const teammate = await login(teammateEmail, password, "customer")
+  const preferences = "/portal/notifications"
+  assert.equal((await call("/admin/portal/notifications", { token: admin })).status, 403)
+  assert.equal((await call(preferences, { token: teammate, method: "POST",
+    body: { all_orders: true, muted: ["paid"] } })).status, 200)
+  assert.deepEqual((await call(preferences, { token: customer })).data, { all_orders: false, muted: [] })
   const teammateProfile = await call("/portal/me", { token: teammate })
   assert.equal(teammateProfile.data.company.id, id)
   assert.equal(teammateProfile.data.email, teammateEmail, "Account shows the current buyer's email")
@@ -521,11 +548,13 @@ test("managers share admission, orders and chat while buyers are isolated by com
   const filtered = customerChat + "?order_id=" + order.data.order.id
   const orderFeed = await call(filtered, { token: customer })
   assert.equal(orderFeed.status, 200)
-  assert.equal(orderFeed.data.messages.length, 7)
+  const notices = ["submitted", "proposal", "accepted"].map(event => `${order.data.order.id}:${event}`)
+  assert.equal(orderFeed.data.messages.length, 10)
+  assert.ok(orderFeed.data.messages.filter(m => notices.includes(m.id)).every(m => m.sender_type === "system"))
   assert.deepEqual(orderFeed.data.messages.find(message => message.id === screenshotMessage.id), screenshotMessage)
   assert.deepEqual(orderFeed.data.messages.find(message => message.id === fileMessage.id), fileMessage)
   assert.deepEqual(new Set(orderFeed.data.messages.map(message => message.id)),
-    new Set([...messages.map(message => message.id), reply.data.message.id, fileMessage.id, screenshotMessage.id]))
+    new Set([...notices, ...messages.map(message => message.id), reply.data.message.id, fileMessage.id, screenshotMessage.id]))
   const page = await call(filtered + "&limit=2&offset=1", { token: customer })
   assert.deepEqual(page.data.messages, orderFeed.data.messages.slice(1, 3))
   assert.equal(page.data.has_more, true)
@@ -603,7 +632,18 @@ test("managers share admission, orders and chat while buyers are isolated by com
     assert.deepEqual(downloaded.data, workbook)
     assert.equal((await call(customerFiles + query, { token: otherCustomer })).status, 404)
   }
+  const subject = order.data.order.id
+  await checkEvents(email, [["Заявка на сотрудничество получена", appPath.split("/").at(-1)],
+    ["Заявка на сотрудничество получена", rejectedApplicationPath.split("/").at(-1)],
+    ["Заявка на сотрудничество отклонена", rejectedApplicationPath.split("/").at(-1)],
+    ["Заявка на сотрудничество одобрена", appPath.split("/").at(-1)],
+    ["Заявка на заказ получена", subject], ["Новое дополнительное предложение", subject],
+    ["Оплата получена", subject], ["Заказ отправлен", subject]])
+  await checkEvents(teammateEmail, [["Заказ отправлен", subject], ["Оплата получена", subject, 0]])
+  await checkEvents(fixtures.managers[1].email, [["Дополнительное предложение принято", subject]])
+  await checkEvents(process.env.SMOKE_ADMIN_EMAIL, [["Заявка на заказ получена", subject, 0]])
   assert.equal((await action("disable-member", managerB, { member_id: member.id })).status, 200)
+  await checkEvents(teammateEmail, [["Доступ к кабинету отключён"]])
   assert.equal((await call("/portal/me", { token: teammate })).status, 403)
   assert.equal((await call("/portal/orders", { token: teammate })).status, 403)
   assert.equal((await call("/portal/chat", { token: teammate })).status, 403)
@@ -680,11 +720,11 @@ test("password changes and both reset paths revoke old bearer and cookie session
   const staffPath = "/admin/portal/me"
   const clientPath = "/portal/me"
   const readInbox = async () => {
-    const response = await fetch(`${process.env.MAIL_TEST_API}/api/v1/messages`, { signal: AbortSignal.timeout(3000) })
+    const response = await fetch(`${process.env.MAIL_TEST_API}/api/v1/messages?limit=500`, { signal: AbortSignal.timeout(3000) })
     assert.ok(response.ok)
     return (await response.json()).messages ?? []
   }
-  const sentTo = (messages, email) => messages.find(message => message.To.some(to => to.Address === email))
+  const sentTo = (messages, email) => messages.find(message => message.Subject === "Восстановление пароля Pride" && message.To.some(to => to.Address === email))
   const getMailToken = async email => {
     for (let attempt = 0; attempt < 30; attempt++) {
       const message = sentTo(await readInbox(), email)
@@ -736,6 +776,7 @@ test("password changes and both reset paths revoke old bearer and cookie session
   }
   assert.equal((await request("user", "unknown@example.test")).status, 202)
   assert.equal((await request("customer", fixtures.unapproved.email)).status, 202)
+  await checkEvents(fixtures.approvedBuyer.email, [["Пароль изменён", "", 2]])
   assert.equal(sentTo(await readInbox(), admin.email), undefined)
   assert.equal((await call(staffPath, { token: primary })).status, 200)
 })

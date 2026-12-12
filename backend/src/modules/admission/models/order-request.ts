@@ -3,6 +3,7 @@ import { model } from "@medusajs/framework/utils"
 export default model.define("portal_order_request", {
   id: model.id({ prefix: "por" }).primaryKey(),
   company_id: model.text(),
+  author_id: model.text().nullable(),
   request_id: model.text(),
   items: model.json(),
   proposal: model.json().nullable(),

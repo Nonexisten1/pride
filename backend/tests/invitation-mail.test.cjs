@@ -70,3 +70,14 @@ for (const [role, mode, path, recipient] of [
     }
   })
 }
+
+test('business and mandatory security notices use the same test address restrictions', async t => {
+  const { sendEventMail } = require('../src/lib/invitation-mail.ts')
+  const { env, messages } = await inbox(t)
+  for (const event of ['paid', 'password', 'disabled', 'application_approved']) {
+    const task = { email: invitation.email, event, invitation_id: 'por_test' }
+    assert.equal(await sendEventMail(task, env), 'blocked')
+    assert.equal(await sendEventMail(task, { ...env, EMAIL_DELIVERY_MODE: 'capture' }), 'sent')
+  }
+  assert.equal(messages.length, 4)
+})

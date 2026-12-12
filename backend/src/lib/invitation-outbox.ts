@@ -2,11 +2,11 @@ import { createHmac, randomBytes, randomUUID } from "node:crypto"
 import type { Context } from "@medusajs/framework/types"
 import type AdmissionService from "../modules/admission/service"
 import { tokenHash } from "../modules/admission/policy.cjs"
-import { sendInvitationMail } from "./invitation-mail"
+import { sendInvitationMail, sendEventMail, type EventTask } from "./invitation-mail"
 import type { portalDb } from "./portal-db"
 
 type Database = ReturnType<typeof portalDb>
-type Task = { id: string; role: "customer" | "manager"; email: string; invitation_id: string; attempts: number; started_at: Date }
+type Task = Partial<EventTask> & { id: string; role: "customer" | "manager"; email: string; invitation_id: string; attempts: number; started_at: Date }
 const retryMinutes = [1, 5, 15, 60, 180, 360, 720, 1440]
 
 function mailEnabled(env: NodeJS.ProcessEnv) {
@@ -69,10 +69,22 @@ export async function deliverNextInvitation(db: Database, env: NodeJS.ProcessEnv
     const row: Task | undefined = await trx("portal_invitation_outbox").whereIn("status", ["pending", "retrying"])
       .where("next_at", "<=", trx.fn.now()).orderBy("next_at").forUpdate().skipLocked().first()
     if (!row) return
-    const token = deriveToken(row, env)
-    const expiry = await activeExpiry(trx, row, token)
     const task = trx("portal_invitation_outbox").where({ id: row.id })
-    if (!expiry || new Date(expiry).getTime() <= Date.now()) {
+    let message
+    if (row.event) {
+      const eligible = !row.owner_id || (await trx.raw(
+        "select 1 from portal_recipients(?, ?) where owner_id=? and email=?",
+        [row.invitation_id, row.event, row.owner_id, row.email],
+      )).rowCount > 0
+      if (eligible) message = { event: row.event, email: row.email, invitation_id: row.invitation_id, owner_id: row.owner_id }
+    } else {
+      const token = deriveToken(row, env)
+      const expiry = await activeExpiry(trx, row, token)
+      if (expiry && new Date(expiry).getTime() > Date.now()) {
+        message = { role: row.role, email: row.email, token, expiresAt: new Date(expiry) }
+      }
+    }
+    if (!message) {
       await task.update({ status: "cancelled" })
       return null
     }
@@ -80,13 +92,13 @@ export async function deliverNextInvitation(db: Database, env: NodeJS.ProcessEnv
     const started = row.started_at ?? new Date()
     await task.update({ status: "processing", attempts: attempt, started_at: started })
     await trx("portal_invitation_attempt").insert({ delivery_id: row.id, attempt, status: "processing" })
-    return { row, token, attempt, started, expiresAt: new Date(expiry) }
+    return { row, message, attempt, started }
   })
   if (!claim) return claim === null
-  const { row, token, attempt, started, expiresAt } = claim
+  const { row, message, attempt, started } = claim
   let status: string
   try {
-    const result = await send({ role: row.role, email: row.email, token, expiresAt }, env)
+    const result = "event" in message ? await sendEventMail(message, env) : await send(message, env)
     status = result === "sent" ? "sent" : "cancelled"
   } catch (error) {
     status = errorStatus(error, attempt)
