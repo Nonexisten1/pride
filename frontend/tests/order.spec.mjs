@@ -133,3 +133,33 @@ test("buyers approve an addition and see a minimum-value order move from submiss
     await Promise.all([manager.close(), colleague.close(), nextManager.close()])
   }
 })
+
+test("email preferences are personal and do not filter company chat", async ({ page, browser, baseURL }) => {
+  const { approvedBuyer, secondBuyer, managers } = readBrowserFixtures()
+  const open = async (target, user, path = "/login") => {
+    await signIn(target, path, user.email, user.password)
+    await target.getByRole("link", { name: "Уведомления" }).click()
+  }
+  await open(page, approvedBuyer)
+  await page.getByRole("combobox").selectOption("all")
+  await page.getByLabel("Получение оплаты").uncheck()
+  await page.getByRole("button", { name: "Сохранить" }).click()
+  await expect(page.getByRole("status")).toHaveText("Настройки сохранены.")
+  await page.reload()
+  await expect(page.getByLabel("Получение оплаты")).not.toBeChecked()
+  const colleague = await browser.newPage({ baseURL })
+  const staff = await browser.newPage({ baseURL })
+  try {
+    await open(colleague, secondBuyer)
+    await expect(colleague.getByRole("combobox")).toHaveValue("mine")
+    await expect(colleague.getByLabel("Получение оплаты")).toBeChecked()
+    await Promise.all([page.goto("/chat"), colleague.goto("/chat")])
+    expect(await page.locator("ol li").allTextContents()).toEqual(await colleague.locator("ol li").allTextContents())
+    await open(staff, managers[0], "/staff/login")
+    await expect(staff.getByLabel("Заявки на сотрудничество")).toBeChecked()
+    await expect(staff.getByRole("combobox")).toHaveCount(0)
+  } finally {
+    await colleague.close()
+    await staff.close()
+  }
+})

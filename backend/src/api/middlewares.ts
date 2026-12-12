@@ -12,6 +12,7 @@ async function staffGate(req: MedusaRequest, _res: MedusaResponse, next: MedusaN
   await checkPasswordSession(req.scope, actor(req))
   const staff = await staffFor(req)
   if (staff.role === "manager" && !["/admin/users/me", "/admin/modules"].includes(path) &&
+    path !== "/admin/portal/notifications" &&
     !(req.method === "POST" && path === "/admin/portal/password/change") &&
     !(req.method === "GET" && ["/admin/portal/catalog", "/admin/portal/me"].includes(path)) &&
     !/^\/admin\/portal\/applications(?:\/(?:lookup|pca_[a-z0-9]+(?:\/(?:decision|invite))?))?$/.test(path) &&
@@ -47,6 +48,7 @@ export default defineMiddlewares({ routes: [
   { matcher: "/store/customers", method: ["POST"], middlewares: [registrationDenied] },
   { matcher: "/store/*", middlewares: [authenticate("customer", ["session", "bearer"]), customerGate] },
   { matcher: "/portal/me", middlewares: portalCustomer },
+  { matcher: "/portal/notifications", middlewares: portalCustomer },
   { matcher: "/portal/catalog", middlewares: [authenticate("customer", ["session", "bearer"]), customerGate] },
   { matcher: "/portal/password/change", method: ["POST"], middlewares: portalCustomer },
   { matcher: "/portal/chat", middlewares: portalCustomer },

@@ -51,7 +51,7 @@ type FeedRow = {
   sender_type: "customer" | "manager" | "system"
   text: string | null
   created_at: Date
-  status: "confirmed" | "paid" | "shipped" | null
+  status: Parameters<typeof orderNoticeText>[1]
   attachment_name: string | null
   attachment_size: number | null
 }
@@ -91,6 +91,9 @@ export async function listChat(req: MedusaRequest, staff: boolean) {
              NULLIF(notice.event, 'documents_sent'), NULL::text, NULL::integer
       FROM portal_order_request orders CROSS JOIN scope
       CROSS JOIN LATERAL (VALUES
+        ('submitted', orders.author_id, orders.created_at),
+        ('proposal', orders.proposal->>'author_id', (orders.proposal->>'proposed_at')::timestamptz),
+        (orders.proposal->>'status', orders.proposal->>'decided_by', (orders.proposal->>'decided_at')::timestamptz),
         ('confirmed', orders.confirmed_by, orders.confirmed_at),
         ('paid', orders.paid_by, orders.paid_at),
         ('shipped', orders.shipped_by, orders.shipped_at),

@@ -80,3 +80,39 @@ test('transactional invitations survive restart, revalidate access and avoid con
   assert.equal((await db('portal_invitation_outbox').where({id:interrupted.id}).first()).status,'unknown')
   assert.equal(await deliverNextInvitation(db,env,send),false)
 })
+
+test('legacy and disabled authors fall back to subscribed active buyers of the order company', async t => {
+  const connection = process.env.TEST_DATABASE_URL
+  assert.ok(connection)
+  const schema = 'events_' + randomUUID().replaceAll('-', '')
+  const db = require('knex')({ client: 'pg', connection, searchPath: [schema] })
+  await db.schema.createSchema(schema)
+  t.after(async () => { await db.raw('drop schema ?? cascade', [schema]); await db.destroy() })
+  const { Migration20261212160000 } = require('../src/modules/admission/migrations/Migration20261212160000.ts')
+  await db.raw(`create table portal_company(id text, status text, deleted_at timestamptz);
+    create table portal_company_member(id text, company_id text, customer_id text, email text, disabled_at timestamptz, deleted_at timestamptz);
+    create table portal_order_request(id text, company_id text, status text, proposal jsonb, documents_sent_at timestamptz, deleted_at timestamptz);
+    create table portal_staff_member(id text, user_id text, role text, deleted_at timestamptz);
+    create table "user"(id text, email text, deleted_at timestamptz);
+    create table portal_application(id text, status text);
+    create table provider_identity(id text, provider text, provider_metadata jsonb);
+    insert into portal_company values ('company','approved',null);
+    insert into portal_company_member values ('a','company','first','a@example.test',null,null),
+      ('b','company','second','b@example.test',null,null), ('c','other','third','c@example.test',null,null);
+    insert into portal_order_request(id,company_id,status) values ('order','company','submitted')`)
+  const statements = []
+  for (const migration of [Migration20261212120000, Migration20261212160000]) {
+    await migration.prototype.up.call({ addSql: sql => statements.push(sql) })
+  }
+  for (const sql of statements) await db.raw(sql)
+  const recipients = async () => (await db.raw("select owner_id from portal_recipients('order','paid') order by owner_id")).rows.map(r => r.owner_id)
+  assert.deepEqual(await recipients(), ['a','b'])
+  await db('portal_order_request').where({id:'order'}).update({author_id:'first'})
+  assert.deepEqual(await recipients(), ['a'])
+  await db('portal_company_member').where({id:'a'}).update({disabled_at:db.fn.now()})
+  assert.deepEqual(await recipients(), ['b'])
+  await db('portal_subscription').insert({owner_id:'b',all_orders:false,muted:['paid']})
+  assert.deepEqual(await recipients(), [])
+  await db('portal_order_request').where({id:'order'}).update({status:'paid'})
+  assert.deepEqual(await db('portal_invitation_outbox').pluck('event'), ['disabled'])
+})

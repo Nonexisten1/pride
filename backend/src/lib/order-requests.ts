@@ -127,7 +127,7 @@ export async function submitOrder(req: MedusaRequest) {
 
     const data = await prepareOrder(req, items)
     checkLock(signal)
-    const order = await service.createOrderRequests({ company_id: company.id, request_id: input.request_id, ...data })
+    const order = await service.createOrderRequests({ author_id: actor(req).actor_id, company_id: company.id, request_id: input.request_id, ...data })
     return { order: orderView(order), created: true }
   })
 }
@@ -238,9 +238,13 @@ export async function recordOrderAction(req: MedusaRequest, action: keyof typeof
   })
 }
 
-export function orderNoticeText(orderId: string, status: "confirmed" | "paid" | "shipped" | null) {
+const noticeLabels = {
+  ...statusLabels, proposal: "Дополнительное предложение отправлено",
+  accepted: "Дополнительное предложение принято", rejected: "Дополнительное предложение отклонено",
+}
+export function orderNoticeText(orderId: string, status: keyof typeof noticeLabels | null) {
   return status
-    ? `Заказ ${orderId}: ${statusLabels[status]}`
+    ? `Заказ ${orderId}: ${noticeLabels[status]}`
     : `Заказ ${orderId}: менеджер отправил документы на рабочую почту`
 }
 

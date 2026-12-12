@@ -33,21 +33,51 @@ export async function sendInvitationMail(invitation: Invitation, env: NodeJS.Pro
   if (!/^[a-f0-9]{64}$/.test(token)) return "blocked"
   const config = smtpConfig(env)
   if (!config) return "blocked"
-  const to = destination(email, env, config.local)
-  if (!to) return "blocked"
-
   const manager = role === "manager"
   const link = new URL(manager ? "/staff/activate" : "/activate", config.origin)
   link.hash = token
   const title = manager ? "Приглашение в кабинет менеджера Pride" : "Приглашение в кабинет компании Pride"
   const expiry = expiresAt.toLocaleString("ru-RU", { timeZone: "Europe/Moscow" })
   const notice = `Ссылка действует до ${expiry} МСК. Не пересылайте её другим людям.`
+  return sendPortalMail(email, env, title, {
+    text: `${title}\n\nОткройте ссылку и установите пароль:\n${link.href}\n\n${notice}`,
+    html: `<h1>${title}</h1><p><a href="${link.href}">Установить пароль</a></p><p>${notice}</p>`,
+  })
+}
+
+const titles = {
+  application: "Новая заявка на сотрудничество", application_approved: "Заявка на сотрудничество одобрена",
+  application_rejected: "Заявка на сотрудничество отклонена", submitted: "Заявка на заказ получена",
+  proposal: "Новое дополнительное предложение", accepted: "Дополнительное предложение принято",
+  rejected: "Дополнительное предложение отклонено", confirmed: "Заказ подтверждён", paid: "Оплата получена",
+  shipped: "Заказ отправлен", documents_sent: "Документы отправлены",
+  password: "Пароль изменён", disabled: "Доступ к кабинету отключён",
+}
+
+export type EventTask = { event: keyof typeof titles; email: string; invitation_id: string; owner_id?: string }
+
+export async function sendEventMail(task: EventTask, env: NodeJS.ProcessEnv) {
+  const { event, email, invitation_id: id } = task
+  const title = event === "application" && !task.owner_id ? "Заявка на сотрудничество получена" : titles[event]
+  const personal = event === "password" || event === "disabled"
+  const detail = personal ? "Если вы не ожидали этого, свяжитесь с поддержкой Pride."
+    : `${event.startsWith("application") ? "Заявка" : "Заказ"} ${id}`
+  return sendPortalMail(email, env, `Pride: ${title}`, {
+    text: `${title}\n\n${detail}`, html: `<h1>${title}</h1><p>${detail.replaceAll("&", "&amp;").replaceAll("<", "&lt;")}</p>`,
+  })
+}
+
+async function sendPortalMail(email: string, env: NodeJS.ProcessEnv, title: string, body: { text: string; html: string }) {
+  const config = smtpConfig(env)
+  if (!config) return "blocked"
+  const to = destination(email, env, config.local)
+  if (!to) return "blocked"
+
   const prefix = env.EMAIL_DELIVERY_MODE === "capture" ? "" : "[STAGING] "
   const transport = createTransport({ ...config.transport, requireTLS: !config.local })
   await transport.sendMail({
     from: config.from, to, subject: prefix + title, textEncoding: "base64",
-    text: `${title}\n\nОткройте ссылку и установите пароль:\n${link.href}\n\n${notice}`,
-    html: `<h1>${title}</h1><p><a href="${link.href}">Установить пароль</a></p><p>${notice}</p>`,
+    ...body,
   })
   return "sent"
 }
