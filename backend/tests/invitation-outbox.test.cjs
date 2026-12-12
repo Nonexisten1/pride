@@ -84,7 +84,15 @@ test('worker skips recovery while paused and stops polling an empty queue', asyn
   await worker({ resolve: () => assert.fail('Paused worker accessed database') })
   process.env.EMAIL_RECOVERY_PAUSED = 'false'
   const calls = []
-  const db = { raw: async () => calls.push('recover'), transaction: async () => { calls.push('claim') } }
+  const db = table => {
+    assert.equal(table, 'portal_mail_control')
+    return { where: ({ paused }) => {
+      assert.equal(paused, false)
+      return { whereRaw: () => ({ first: async () => undefined }) }
+    } }
+  }
+  db.raw = async () => calls.push('recover')
+  db.transaction = async () => { calls.push('claim') }
   await worker({ resolve: () => db })
   assert.deepEqual(calls, ['recover', 'claim'])
 })

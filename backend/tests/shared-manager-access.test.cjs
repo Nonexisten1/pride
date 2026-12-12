@@ -56,8 +56,18 @@ function fixture() {
         return [{ id: "manager", email }]
       },
     },
-    [ContainerRegistrationKeys.PG_CONNECTION]: {
-      raw: async (_query, [companyId]) => {
+    [ContainerRegistrationKeys.PG_CONNECTION]: Object.assign(table => {
+      assert.equal(table, "portal_chat_delivery as d")
+      const chain = { join: () => chain, whereNotNull: () => chain, whereIn: () => chain,
+        select: () => chain, orderBy: async () => [{ message_id: "a", email: "buyer@example.test" }] }
+      return chain
+    }, {
+      raw: async (sql, [actorId, reader, companyId]) => {
+        if (sql.includes("portal_chat_audience")) {
+          assert.equal(companyId, company.id)
+          return { rows: [{ owner_id: "buyer" }] }
+        }
+        assert.equal(actorId, reader)
         assert.equal(companyId, company.id)
         return { rows: [
           { id: "a", actor_id: "manager", sender_type: "manager", text: "Hello" },
@@ -65,7 +75,7 @@ function fixture() {
           { id: "c", actor_id: null, sender_type: "system", text: "Imported message" },
         ] }
       },
-    },
+    }),
   }
   function req(id = "manager", actorType = "user") {
     return {
@@ -125,5 +135,10 @@ test("shared chat lists employee authors only for staff", async () => {
   staff.params.id = company.id
   assert.deepEqual((await listChat(staff, true)).messages.map(message => message.author_email),
     [email, undefined, undefined])
-  assert.ok((await listChat(req("buyer", "customer"), false)).messages.every(message => !message.author_email))
+  const feed = await listChat(staff, true)
+  assert.equal(feed.messages[0].copies[0].email, "buyer@example.test")
+  assert.equal(feed.messages[0].can_copy, false)
+  const buyer = await listChat(req("buyer", "customer"), false)
+  assert.equal(buyer.recipients, undefined)
+  assert.ok(buyer.messages.every(message => !message.author_email && !message.copies))
 })
