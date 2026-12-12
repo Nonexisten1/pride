@@ -185,6 +185,7 @@ test('a manager repeat schedules one copy for an active company buyer and drops 
   request.params.id = company.id
   request.body = { id: 'm', recipients: ['buyer'], request_id: require('node:crypto').randomUUID() }
   const sent = []
+  let obsolete = false
   let dropped = false
   const db = request.scope.resolve(ContainerRegistrationKeys.PG_CONNECTION)
   db.transaction = run => run(table => ({
@@ -196,7 +197,12 @@ test('a manager repeat schedules one copy for an active company buyer and drops 
       return this
     },
     forUpdate() { return this },
-    first: () => table === 'portal_chat_message' ? {id:'m'} : sent.find(row => row.copy_request),
+    first() {
+      if (table === 'portal_chat_message') return {id:'m'}
+      if (table === 'portal_obsolete_attachment') return obsolete ? {message_id:'m'} : undefined
+      assert.equal(table, 'portal_chat_delivery')
+      return sent.find(row => row.copy_request)
+    },
     whereIn: (_, ids) => ids.includes('buyer') ? [{owner_id:'buyer', actor_id:'b', email:'member@example.test'}] : [],
     insert: row => sent.push(row),
     delete: () => { dropped = true },
@@ -208,6 +214,10 @@ test('a manager repeat schedules one copy for an active company buyer and drops 
   assert.equal(sent[0].email, 'member@example.test')
   assert.equal(sent[1].delivery_id, sent[0].id)
   assert.ok(dropped)
+  obsolete = true
+  request.body.request_id = require('node:crypto').randomUUID()
+  await assert.rejects(POST(request, response), /Access denied/)
+  obsolete = false
   request.body.recipients = ['foreign']
   await assert.rejects(POST(request, response))
 })
