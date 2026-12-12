@@ -2,7 +2,7 @@
 
 import { useState, useSyncExternalStore } from "react"
 import { useRouter } from "next/navigation"
-import { suggest, type Action, type Source } from "../../lib/documents"
+import { saveBatch, suggest, type Action, type Source } from "../../lib/documents"
 import { saveDocument } from "./actions"
 
 const subscribe = () => () => {}
@@ -29,7 +29,18 @@ export function DocumentForm({ editor, action, doc, order, source, filename }: {
     setBusy(true)
     setStatus("")
     try {
-      const error = await saveDocument(editor.company, action, { id: doc?.id, source, order }, new FormData(form))
+      const data = new FormData(form)
+      const send = (part: FormData) => saveDocument(editor.company, action, { id: doc?.id, source, order }, part)
+      if (create && !source && data.getAll("file").length > 1) {
+        if (data.getAll("file").length > 10) return setStatus("Выберите не более 10 файлов.")
+        const results = await saveBatch(data, send)
+        setStatus(results.join("\n"))
+        form.reset()
+        setCategory("")
+        router.refresh()
+        return
+      }
+      const error = await send(data)
       if (error) return setStatus(error)
       setStatus("Сохранено")
       if (create) { form.reset(); setCategory("") }
@@ -38,9 +49,9 @@ export function DocumentForm({ editor, action, doc, order, source, filename }: {
     } finally { setBusy(false) }
   }}>
     {source && <p>Из переписки: {filename}</p>}
-    {((create && !source) || action === "replace") && <label>Файл до 15 МиБ
-      <input type="file" name="file" required accept=".pdf,.jpeg,.jpg,.png,.xlsx,.docx" onChange={event => {
-        if (create) setCategory(suggest(event.target.files?.[0]?.name ?? "", editor.categories))
+    {((create && !source) || action === "replace") && <label>{create ? "До 10 файлов по 15 МиБ с общими реквизитами и получателями" : "Файл до 15 МиБ"}
+      <input type="file" multiple={create} name="file" required accept=".pdf,.jpeg,.jpg,.png,.xlsx,.docx" onChange={event => {
+        if (create) setCategory(event.target.files?.length === 1 ? suggest(event.target.files[0].name, editor.categories) : "")
       }} /></label>}
     {(create || action === "edit") && <>
       <label>Категория <select name="category" required value={category} onChange={event => setCategory(event.target.value)}>
@@ -58,6 +69,6 @@ export function DocumentForm({ editor, action, doc, order, source, filename }: {
     {create && <label><input type="checkbox" name="manual" /> Уже отправлено вручную — не отправлять письмо</label>}
     {action === "cancel" && <label><input type="checkbox" required /> Закрыть скачивание и уведомить получателей</label>}
     <button className="justify-self-start rounded-lg bg-slate-900 px-4 py-2 text-white" type="submit" disabled={busy}>{labels[action]}</button>
-    <span role="status">{status}</span>
+    <span className="whitespace-pre-line" role="status">{status}</span>
   </form>
 }

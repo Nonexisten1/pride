@@ -74,3 +74,25 @@ test('download proxy only serves approved attachment responses without caching',
   response.mockRejectedValue(new PortalError())
   assert.equal((await send('version=1')).status,404)
 })
+
+test('document batches send one file per request and report each failure without replaying successes',async()=>{
+  const {saveBatch}=await import('../src/lib/documents')
+  const data=new FormData()
+  data.set('recipient','buyer')
+  for(let i=0;i<10;i++) data.append('file',new File(['test'],`doc-${i}.pdf`))
+  const seen=[]
+  const send=async part=>{
+    assert.equal(part.getAll('file').length,1)
+    assert.equal(part.get('recipient'),'buyer')
+    seen.push(part.get('file').name)
+    return seen.length===2?'Ошибка':null
+  }
+  const results=await saveBatch(data,send)
+  assert.equal(new Set(seen).size,10)
+  assert.equal(results.length,10)
+  assert.equal(results[1],'doc-1.pdf: Ошибка')
+  assert.equal(results[9],'doc-9.pdf: Сохранено')
+  data.append('file',new File(['test'],'extra.pdf'))
+  await assert.rejects(saveBatch(data,send),/10/)
+  assert.equal(seen.length,10)
+})
