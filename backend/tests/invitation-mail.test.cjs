@@ -81,3 +81,16 @@ test('business and mandatory security notices use the same test address restrict
   }
   assert.equal(messages.length, 4)
 })
+
+test('manual copy attaches the file while a digest only names it', async t => {
+  const { sendChatMail } = require('../src/lib/invitation-mail.ts')
+  const { env, messages } = await inbox(t)
+  const file = Buffer.from('fake attachment').toString('base64')
+  for (const event of ['copy', 'digest']) {
+    const task = { email: invitation.email, event, entries: [{text:'Hello <script>', attachment_name:'chat.pdf', attachment_data:file}] }
+    assert.equal(await sendChatMail(task, { ...env, EMAIL_DELIVERY_MODE: 'capture' }), 'sent')
+  }
+  assert.match(messages[0].body, /attachment; filename=chat.pdf/)
+  assert.ok(messages[0].body.includes(file))
+  assert.ok(!messages[1].body.includes(file))
+})

@@ -435,3 +435,56 @@ test('staff pages link to the original application and keep the invitation in it
       assert.match(document.body.textContent, /Скопируйте адрес ссылки/)
     })
 })
+
+test('chat actions forward copy recipients and current session without creating a second message', async () => {
+  const { sendMessage, recordRead, repeatCopy } = await import('../src/app/chat/actions')
+  const data = field({ text: 'Hello', request_id: 'request', copy_to: 'member' })
+  api.mockResolvedValue({})
+  assert.deepEqual(await sendMessage('pco_a', undefined, data), {sent:true})
+  assert.deepEqual(api.mock.lastCall[1].body.copy_to, ['member'])
+  assert.ok(await repeatCopy('pco_a', 'pcm_a', data))
+  assert.equal(api.mock.lastCall[0], '/admin/portal/companies/pco_a/chat/copies')
+  assert.deepEqual(api.mock.lastCall[1].body, {id:'pcm_a', recipients:['member'], request_id:'request'})
+  await recordRead(undefined, ['pcm_a'])
+  assert.equal(api.mock.lastCall[0], '/portal/chat/read')
+  api.mockRejectedValueOnce(new Error('offline'))
+  assert.equal(await repeatCopy('pco_a', 'pcm_a', data), false)
+  const { default: OrderPage } = await import('../src/app/orders/[id]/page')
+  api.mockResolvedValueOnce({order:{id:'por_a',created_at:'2026-01-01'}}).mockResolvedValueOnce({messages:[]})
+  const order = await OrderPage({params: Promise.resolve({id:'por_a'})})
+  assert.match(renderToStaticMarkup(order.props.children[0]), /chat\?order_id=por_a/)
+})
+
+test('chat refreshes once per revision, resumes visible reading and stops after unmount', async () => {
+  const { LiveChat } = await import('../src/app/chat/live')
+  const { Receipts } = await import('../src/app/chat/receipts')
+  let socket, observe
+  const original = { WebSocket: globalThis.WebSocket, IntersectionObserver: globalThis.IntersectionObserver }
+  globalThis.WebSocket = class {
+    constructor(url) { this.url = url; socket = this }
+    close() { this.closed = true }
+  }
+  globalThis.IntersectionObserver = class {
+    constructor(callback) { observe = callback }
+    observe() {}
+    disconnect() {}
+  }
+  try {
+    const component = () => createElement('div', {'data-unread':'pcm_a'}, createElement(LiveChat, {company:'pco_a'}), createElement(Receipts,{revision:'pcm_a'}))
+    api.mockResolvedValue({})
+    await renderInDom(component, 'https://portal.example.test/chat', async (window, document) => {
+      assert.equal(socket.url.protocol, 'wss:')
+      assert.equal(socket.url.searchParams.get('company'), 'pco_a')
+      const message = {data: JSON.stringify({unread:2})}
+      await act(() => { socket.onmessage(message); socket.onmessage(message) })
+      assert.equal(refresh.mock.calls.length, 1)
+      await act(async () => observe([{target:document.querySelector('[data-unread]'),isIntersecting:true,intersectionRatio:1}]))
+      assert.deepEqual(api.mock.lastCall[1].body, {ids:['pcm_a']})
+      socket.onclose({code:1011})
+      document.dispatchEvent(new window.Event('visibilitychange'))
+      socket.onclose({code:1008})
+      assert.equal(refresh.mock.calls.length, 3)
+    })
+    assert.ok(socket.closed)
+  } finally { Object.assign(globalThis, original) }
+})

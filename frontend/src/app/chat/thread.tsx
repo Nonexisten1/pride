@@ -1,11 +1,13 @@
+import { LiveChat } from "../chat/live"
+import { Receipts } from "./receipts"
 import Link from "next/link"
 import { notFound, redirect } from "next/navigation"
 import { chatApi, chatCompanyId, chatOrderId } from "../../lib/chat"
-import type { ChatMessage } from "../../lib/chat"
+import type { ChatMessage, Recipient } from "../../lib/chat"
 import { moscowDate } from "../../lib/orders"
 import { portal, PortalError, session } from "../../lib/portal"
 import { limit, pageOffset } from "../pagination"
-import { ChatComposer } from "./composer"
+import { ChatComposer, CopyMenu } from "./composer"
 
 export type ChatQuery = { page?: string | string[]; order_id?: string | string[] }
 const author = { customer: "Закупщик", manager: "Менеджер", system: "Портал" }
@@ -21,7 +23,7 @@ export async function ChatThread({ query, company }: { query: ChatQuery; company
   const path = company ? `/staff/${company}/chat` : "/chat"
   const scope: Record<string, string> = order ? { order_id: order } : {}
   const params = new URLSearchParams({ ...scope, limit: String(limit), offset: String(offset) })
-  let feed: { messages: ChatMessage[]; has_more: boolean } | null = null
+  let feed: { recipients?: Recipient[]; messages: ChatMessage[]; has_more: boolean } | null = null
   try {
     feed = await portal(`${chatApi(company)}?${params}`, { token })
   } catch (error) {
@@ -44,8 +46,10 @@ export async function ChatThread({ query, company }: { query: ChatQuery; company
     </div>
     <h1 className="mt-4">{order ? "Переписка по заявке" : "Переписка компании"}</h1>
     <section className="panel mb-5" aria-label="История переписки">
+      <LiveChat company={company} />
+      <Receipts company={company} revision={feed?.messages.filter(m => m.unread).map(m => m.id).join(",") ?? ""} />
       {!feed ? <p role="status">Переписка временно недоступна.</p> : !feed.messages.length ? <p>На этой странице сообщений нет.</p> : <ol className="divide-y divide-[#cbd0c2]">
-        {feed.messages.slice().reverse().map(message => <li key={message.id} className="py-4">
+        {feed.messages.slice().reverse().map(message => <li data-unread={message.unread ? message.id : undefined} key={message.id} className="py-4">
           <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
             <p className="font-semibold">{message.sender_type === "system" ? author.system : message.author_email ?? author[message.sender_type]}</p>
             <time className="text-sm" dateTime={message.created_at}>{moscowDate(message.created_at)}</time>
@@ -56,6 +60,7 @@ export async function ChatThread({ query, company }: { query: ChatQuery; company
           {message.attachment && <p className="mt-2"><a href={`/chat/attachments?${new URLSearchParams({
             message_id: message.id, ...(company && { company_id: company }),
           })}`}>Скачать {message.attachment.filename}</a></p>}
+          {company && message.copies && <CopyMenu company={company} message={message} recipients={feed.recipients ?? []} />}
         </li>)}
       </ol>}
       {(currentPage > 1 || feed?.has_more) && <nav aria-label="Страницы переписки" className="mt-4 flex flex-wrap gap-4">
@@ -64,7 +69,7 @@ export async function ChatThread({ query, company }: { query: ChatQuery; company
         {feed?.has_more && offset + limit <= 100000 && <Link href={pageHref(currentPage + 1)} prefetch={false}>Более ранние</Link>}
       </nav>}
     </section>
-    {currentPage === 1 ? <ChatComposer key={path + (order ?? "")} company={company} order={order} />
+    {currentPage === 1 ? <ChatComposer recipients={feed?.recipients} key={path + (order ?? "")} company={company} order={order} />
       : <Link href={pageHref(1)} prefetch={false}>К последним сообщениям</Link>}
   </>
 }

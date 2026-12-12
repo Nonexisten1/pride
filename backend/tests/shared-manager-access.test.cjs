@@ -56,8 +56,18 @@ function fixture() {
         return [{ id: "manager", email }]
       },
     },
-    [ContainerRegistrationKeys.PG_CONNECTION]: {
-      raw: async (_query, [companyId]) => {
+    [ContainerRegistrationKeys.PG_CONNECTION]: Object.assign(table => {
+      assert.equal(table, "portal_chat_delivery as d")
+      const chain = { join: () => chain, whereNotNull: () => chain, whereIn: () => chain,
+        select: () => chain, orderBy: async () => [{ message_id: "a", email: "buyer@example.test" }] }
+      return chain
+    }, {
+      raw: async (sql, [actorId, reader, companyId]) => {
+        if (sql.includes("portal_chat_audience")) {
+          assert.equal(companyId, company.id)
+          return { rows: [{ owner_id: "buyer" }] }
+        }
+        assert.equal(actorId, reader)
         assert.equal(companyId, company.id)
         return { rows: [
           { id: "a", actor_id: "manager", sender_type: "manager", text: "Hello" },
@@ -65,7 +75,7 @@ function fixture() {
           { id: "c", actor_id: null, sender_type: "system", text: "Imported message" },
         ] }
       },
-    },
+    }),
   }
   function req(id = "manager", actorType = "user") {
     return {
@@ -125,5 +135,79 @@ test("shared chat lists employee authors only for staff", async () => {
   staff.params.id = company.id
   assert.deepEqual((await listChat(staff, true)).messages.map(message => message.author_email),
     [email, undefined, undefined])
-  assert.ok((await listChat(req("buyer", "customer"), false)).messages.every(message => !message.author_email))
+  const feed = await listChat(staff, true)
+  assert.equal(feed.messages[0].copies[0].email, "buyer@example.test")
+  assert.equal(feed.messages[0].can_copy, false)
+  const buyer = await listChat(req("buyer", "customer"), false)
+  assert.equal(buyer.recipients, undefined)
+  assert.ok(buyer.messages.every(message => !message.author_email && !message.copies))
+})
+
+test('read routes bind the session, ignore supplied identities and keep mail status private', async () => {
+  const customer = require('../src/api/portal/chat/read/route.ts')
+  const manager = require('../src/api/admin/portal/companies/[id]/chat/read/route.ts')
+  const { req, company } = fixture()
+  for (const staff of [false, true]) {
+    const request = staff ? req() : req('buyer', 'customer')
+    const route = staff ? manager : customer
+    request.params.id = company.id
+    const id = request.auth_context.actor_id
+    const db = request.scope.resolve(ContainerRegistrationKeys.PG_CONNECTION)
+    let unread = 1
+    db.raw = async (sql, args) => {
+      if (sql.includes('insert into portal_chat_read')) {
+        assert.deepEqual(args, [id, company.id, id, ['reply']])
+        unread = 0
+      } else if (sql.includes('portal_invitation_outbox')) {
+        assert.ok(staff)
+        assert.deepEqual(args, [company.id])
+        return { rows: [{revision: 'changed'}] }
+      } else assert.deepEqual(args, [id, id, company.id])
+      return { rows: [{ unread }] }
+    }
+    const res = { setHeader: (name, value) => assert.equal(value, 'no-store'), json: result => {
+      assert.equal(result.unread, unread)
+      assert.equal(result.copies, staff ? 'changed' : undefined)
+    } }
+    await route.GET(request, res)
+    request.body = { ids: ['reply'], actor_id: 'someone' }
+    await assert.rejects(route.POST(request, res))
+    request.body = { ids: ['reply'] }
+    await route.POST(request, res)
+    assert.equal(unread, 0)
+  }
+})
+
+test('a manager repeat schedules one copy for an active company buyer and drops the pending digest', async () => {
+  const { POST } = require('../src/api/admin/portal/companies/[id]/chat/copies/route.ts')
+  const { req, company } = fixture()
+  const request = req()
+  request.params.id = company.id
+  request.body = { id: 'm', recipients: ['buyer'], request_id: require('node:crypto').randomUUID() }
+  const sent = []
+  let dropped = false
+  const db = request.scope.resolve(ContainerRegistrationKeys.PG_CONNECTION)
+  db.transaction = run => run(table => ({
+    where(filter) {
+      if (table === 'portal_chat_message') {
+        assert.equal(filter.actor_id, 'manager')
+        assert.equal(filter.company_id, company.id)
+      }
+      return this
+    },
+    forUpdate() { return this },
+    first: () => table === 'portal_chat_message' ? {id:'m'} : sent.find(row => row.copy_request),
+    whereIn: (_, ids) => ids.includes('buyer') ? [{owner_id:'buyer', actor_id:'b', email:'member@example.test'}] : [],
+    insert: row => sent.push(row),
+    delete: () => { dropped = true },
+  }))
+  const response = { status(code) { assert.equal(code, 202); return this }, json: result => assert.ok(result.queued) }
+  await POST(request, response)
+  await POST(request, response)
+  assert.equal(sent.length, 2)
+  assert.equal(sent[0].email, 'member@example.test')
+  assert.equal(sent[1].delivery_id, sent[0].id)
+  assert.ok(dropped)
+  request.body.recipients = ['foreign']
+  await assert.rejects(POST(request, response))
 })

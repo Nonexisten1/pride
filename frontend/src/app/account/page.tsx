@@ -1,3 +1,4 @@
+import { LiveChat } from "../chat/live"
 import Link from "next/link"
 import { redirect } from "next/navigation"
 import { portal, PortalError, portalUnavailable, session } from "../../lib/portal"
@@ -40,7 +41,7 @@ export default async function Account() {
       <Link href="/cart?tab=history" prefetch={false}>История заказов</Link>
       <Link href="/account/password" prefetch={false}>Сменить пароль</Link>
       <Link href="/account/notifications" prefetch={false}>Уведомления</Link>
-      <Link href="/chat" prefetch={false}>Переписка компании</Link>
+      <Link href="/chat" prefetch={false}>Переписка компании<LiveChat badge /></Link>
     </nav>
     <section className="panel mb-8" aria-labelledby="account-details">
       <h2 id="account-details">Данные аккаунта</h2>

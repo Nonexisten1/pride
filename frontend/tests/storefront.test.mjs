@@ -19,6 +19,7 @@ mock.module("next/headers", () => ({
   cookies: async () => ({ get: name => cookies.has(name) ? { value: cookies.get(name) } : undefined }),
 }))
 mock.module("next/navigation", () => ({
+  useRouter: () => ({ refresh: () => {} }),
   redirect: path => { throw new Error(`redirect ${path}`) },
   notFound: () => { throw new Error("not found") },
 }))

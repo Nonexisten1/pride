@@ -8,6 +8,7 @@ export default model.define("portal_chat_message", {
   actor_id: model.text(),
   sender_type: model.enum(["customer", "manager"]),
   text: model.text(),
+  copy_to: model.json().nullable(),
   attachment_name: model.text().nullable(),
   attachment_size: model.number().nullable(),
   attachment_data: model.text().nullable(),

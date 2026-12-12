@@ -1,3 +1,4 @@
+import { LiveChat } from "../../../chat/live"
 import Link from "next/link"
 import { notFound, redirect } from "next/navigation"
 import { portal, PortalError, session } from "../../../../lib/portal"
@@ -52,7 +53,7 @@ export default async function StaffOrder({ params }: { params: Promise<{ id: str
   return <>
     <div className="flex flex-wrap gap-5">
       <Link href="/staff/orders" prefetch={false}>Все заказы покупателей</Link>
-      {canManage && <Link href={`/staff/${company.id}/chat?order_id=${order.id}`} prefetch={false}>Переписка по заявке</Link>}
+      {canManage && <Link href={`/staff/${company.id}/chat?order_id=${order.id}`} prefetch={false}>Переписка по заявке<LiveChat company={company.id} /></Link>}
     </div>
     <h1 className="mt-4">Заявка на заказ</h1>
     <p><Link href={`/staff/${company.id}`} prefetch={false}>{company.company_name}</Link></p>

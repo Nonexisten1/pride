@@ -350,7 +350,7 @@ jobs:
           EMAIL_DELIVERY_MODE: capture
         run: |
           export INVITATION_MAIL_KEY="$(openssl rand -hex 32)"
-          TEST_DATABASE_URL="$DATABASE_URL" node --test tests/invitation-outbox.integration.cjs
+          TEST_DATABASE_URL="$DATABASE_URL" node --test tests/invitation-outbox.integration.cjs tests/chat-read.integration.cjs tests/chat-delivery.integration.cjs
           bun run dev > "$RUNNER_TEMP/medusa.log" 2>&1 &
           server_pid=$!
           trap 'kill "$server_pid" 2>/dev/null || true' EXIT

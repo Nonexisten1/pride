@@ -44,3 +44,77 @@ test("another manager downloads the XLSX uploaded by the buyer", async ({ page: 
     await manager.close()
   }
 })
+
+test('live counter synchronizes two devices after visible reading', async ({ page, browser, baseURL }) => {
+  test.setTimeout(90000)
+  const { approvedBuyer, secondBuyer } = readBrowserFixtures()
+  const device = await browser.newPage({ baseURL })
+  const sender = await browser.newPage({ baseURL })
+  const text = randomUUID()
+  try {
+    const connection = page.waitForEvent('websocket', ws => ws.url().includes('/chat-live'))
+    await signIn(page, '/login', approvedBuyer.email, approvedBuyer.password)
+    await connection
+    await signIn(sender, '/login', secondBuyer.email, secondBuyer.password)
+    await sender.getByRole('link', { name: 'Переписка компании' }).click()
+    await sender.getByLabel('Сообщение', { exact: true }).fill(text)
+    await sender.getByRole('button', { name: 'Отправить', exact: true }).click()
+    const count = page.locator('[aria-label^="Непрочитанных сообщений:"]')
+    await expect(count).toBeVisible({ timeout: 15000 })
+    const before = Number(await count.textContent())
+    await device.addInitScript(() => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' })
+      window.WebSocket = class extends WebSocket {
+        constructor(...args) {
+          super(...args)
+          if (this.url.includes('/chat-live')) window.chatSocket = this
+        }
+      }
+    })
+    await signIn(device, '/login', approvedBuyer.email, approvedBuyer.password)
+    await device.getByRole('link', { name: 'Переписка компании' }).click()
+    await device.getByText(text).scrollIntoViewIfNeeded()
+    await device.waitForFunction(() => window.chatSocket?.readyState === WebSocket.OPEN)
+    const reconnect = device.waitForEvent('websocket', ws => ws.url().includes('/chat-live'))
+    await device.evaluate(() => window.chatSocket.close())
+    await reconnect
+    await expect(device.locator('[data-unread]').filter({hasText:text})).toHaveCount(1)
+    await expect(count).toHaveText(String(before))
+    await device.evaluate(() => {
+      delete document.visibilityState
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    await expect.poll(async () => Number((await count.allTextContents())[0] ?? 0), { timeout: 15000 }).toBeLessThan(before)
+  } finally {
+    await device.close()
+    await sender.close()
+  }
+})
+
+test('manager explicitly selects recipients and retries without posting twice', async ({ page }) => {
+  const { approvedBuyer, secondBuyer, managers } = readBrowserFixtures()
+  const text = randomUUID()
+  await signIn(page, '/staff/login', managers[0].email, managers[0].password)
+  await page.getByRole('link', {name:'Реестр компаний'}).click()
+  await page.getByLabel('Email', {exact:true}).fill(approvedBuyer.email)
+  await page.getByRole('button', {name:'Найти',exact:true}).click()
+  await page.getByRole('listitem').filter({hasText:approvedBuyer.email}).getByRole('link').click()
+  await page.getByRole('link', {name:'Переписка компании'}).click()
+  const toggle = page.getByLabel('Продублировать на почту')
+  await expect(toggle).not.toBeChecked()
+  await toggle.check()
+  const form = page.locator('form').filter({has:toggle})
+  await form.getByLabel(approvedBuyer.email).check()
+  await form.getByLabel(secondBuyer.email).uncheck()
+  await form.getByLabel('Сообщение', { exact:true }).fill(text)
+  await form.getByRole('button',{name:'Отправить', exact:true}).click()
+  await expect(toggle).not.toBeChecked()
+  const item = page.getByRole('listitem').filter({hasText:text})
+  await item.getByText('Копии на почту').click()
+  await expect(item.locator('details > p')).toContainText(approvedBuyer.email)
+  await item.getByLabel(approvedBuyer.email).check()
+  await item.getByLabel(secondBuyer.email).uncheck()
+  await item.getByRole('button',{name:'Отправить копию'}).click()
+  await expect(item.locator('details > p')).toHaveCount(2)
+  await expect(item).toHaveCount(1)
+})
