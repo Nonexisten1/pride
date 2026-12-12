@@ -72,3 +72,41 @@ test('metrics report disk thresholds and an unavailable volume without breaking 
   space.mock.mockImplementation(async () => { throw new Error('offline') })
   assert.match(await registry.metrics(), /portal_private_files_threshold_percent -1/)
 })
+
+test('schema and locked backfill preserve legacy bytes across repeated runs', async t => {
+  const { Migration20261212190000 } = require('../src/modules/admission/migrations/Migration20261212190000.ts')
+  const migrate = require('../src/scripts/migrate-chat-files.ts').default
+  const { Modules } = require('@medusajs/framework/utils')
+  const statements = []
+  await Migration20261212190000.prototype.up.call({ addSql: sql => statements.push(sql) })
+  assert.deepEqual(statements, ['alter table portal_chat_message add column private_files jsonb'])
+  const root = await mkdtemp(join(tmpdir(), 'backfill-'))
+  const old = process.env.PRIVATE_FILES_ROOT
+  process.env.PRIVATE_FILES_ROOT = root
+  t.after(async () => {
+    if (old === undefined) delete process.env.PRIVATE_FILES_ROOT
+    else process.env.PRIVATE_FILES_ROOT = old
+    await rm(root,{force:true,recursive:true})
+  })
+  t.mock.method(require('node:fs/promises'),'statfs',async () => disk(64))
+  const row = {id:'pcm_test',attachment_name:'test.pdf',attachment_size:3,attachment_data:'b25l'}
+  const db = require('knex')({client:'pg'})
+  t.after(() => db.destroy())
+  let writes = 0
+  db.client.runner = query => ({run:async () => {
+    const sql = query.toSQL()
+    assert.match(sql.sql,/private_files" is null/)
+    if (sql.method === 'first') return row.private_files ? undefined : row
+    assert.equal(sql.method,'update')
+    Object.assign(row,query._single.update)
+    writes++
+    return 1
+  }})
+  const lock = {execute: (key,run) => { assert.equal(key,'portal:private-files'); return run() }}
+  const container = { resolve: id => id === Modules.LOCKING ? lock : db }
+  await migrate({container})
+  await migrate({container})
+  assert.equal(writes,1)
+  assert.equal(row.attachment_data,'b25l')
+  assert.equal((await loadPrivateFile(root,row.private_files.items[0])).toString(),'one')
+})
