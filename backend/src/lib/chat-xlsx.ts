@@ -6,15 +6,16 @@ export const xlsxContentType = "application/vnd.openxmlformats-officedocument.sp
 const manifestName = "[Content_Types].xml"
 export const docxContentType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 const manifestNamespace = "http://schemas.openxmlformats.org/package/2006/content-types"
-const workbookNamespaces = new Set([
-  "http://schemas.openxmlformats.org/spreadsheetml/2006/main",
-  "http://purl.oclc.org/ooxml/spreadsheetml/main",
-])
+// OOXML Transitional and Strict namespace identifiers are compared literally, never fetched.
+function officeNamespaces(vocabulary: "spreadsheetml" | "wordprocessingml") {
+  return new Set([
+    `http://schemas.openxmlformats.org/${vocabulary}/2006/main`,
+    `http://purl.oclc.org/ooxml/${vocabulary}/main`,
+  ])
+}
 
-const spreadsheet = { name: "xl/workbook.xml", root: "workbook", contentType: xlsxContentType, namespaces: workbookNamespaces }
-const document = { name: "word/document.xml", root: "document", contentType: docxContentType, namespaces: new Set([
-  "http://schemas.openxmlformats.org/wordprocessingml/2006/main", "http://purl.oclc.org/ooxml/wordprocessingml/main",
-]) }
+const spreadsheet = { name: "xl/workbook.xml", root: "workbook", contentType: xlsxContentType, namespaces: officeNamespaces("spreadsheetml") }
+const document = { name: "word/document.xml", root: "document", contentType: docxContentType, namespaces: officeNamespaces("wordprocessingml") }
 
 function matchesOfficePart(name: string, xml: Buffer, format: typeof spreadsheet) {
   const encoding = (xml[0] === 0xff && xml[1] === 0xfe) ? "utf-16le" :
