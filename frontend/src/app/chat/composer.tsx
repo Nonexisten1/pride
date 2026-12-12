@@ -113,7 +113,7 @@ export function CopyMenu({ company, message, recipients }: { company: string; me
     </p>)}
     {message.can_copy && recipients.length > 0 && <form className="mt-3 grid gap-2" action={submit}>
       <Recipients recipients={recipients} />
-      <button className="secondary justify-self-start" disabled={pending}>Отправить копию</button>
+      <button type="submit" className="secondary justify-self-start" disabled={pending}>Отправить копию</button>
       {feedback && <p role="status">{feedback}</p>}
     </form>}
   </details>

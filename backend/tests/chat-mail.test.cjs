@@ -31,3 +31,12 @@ test('chat migrations enforce unique reads and per-recipient delivery identities
   assert.match(statements.join('\n'), /primary key\(actor_id, message_id\)/)
   assert.match(statements.join('\n'), /unique nulls not distinct \(message_id, owner_id, copy_request\)/)
 })
+
+test('recipient identity ignores order but not substitutions or duplicate IDs', () => {
+  const { sameRecipients } = require('../src/lib/company-chat.ts')
+  const saved = { buyer1: true, buyer2: true }
+  assert.equal(sameRecipients(saved, ['buyer2', 'buyer1']), true)
+  assert.equal(sameRecipients(saved, ['buyer2', 'buyer3']), false)
+  assert.equal(sameRecipients(saved, ['buyer2', 'buyer2']), false)
+  assert.equal(sameRecipients(null, undefined), true)
+})

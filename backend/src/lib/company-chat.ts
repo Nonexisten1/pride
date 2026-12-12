@@ -175,6 +175,11 @@ async function readAttachment(body: unknown) {
   return { ...message, attachment_name: filename, attachment_size: bytes.length, attachment_data: content_base64 }
 }
 
+export function sameRecipients(saved: object | null | undefined, requested: string[] = []) {
+  const ids = new Set(Object.keys(saved ?? {}))
+  return ids.size === requested.length && requested.every(id => ids.delete(id))
+}
+
 export async function sendChat(req: MedusaRequest, staff: boolean, withAttachment = false) {
   const participant = await chatParticipant(req, staff)
   const input = withAttachment ? await readAttachment(req.body) : {
@@ -196,7 +201,7 @@ export async function sendChat(req: MedusaRequest, staff: boolean, withAttachmen
     }
     const identity = { ...participant, request_id: input.request_id }
     const [existing] = await service.listChatMessages(identity, { take: 1 })
-    if (existing && (JSON.stringify(Object.keys(existing.copy_to ?? {}).sort()) !== JSON.stringify([...(input.copy_to ?? [])].sort()) || existing.text !== input.text || existing.order_id !== order_id ||
+    if (existing && (!sameRecipients(existing.copy_to, input.copy_to) || existing.text !== input.text || existing.order_id !== order_id ||
       existing.attachment_name !== attachment_name || existing.attachment_data !== attachment_data)) {
       throw new MedusaError(MedusaError.Types.CONFLICT, "Message request ID already used")
     }
