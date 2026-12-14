@@ -66,4 +66,16 @@ test('cleanup retains unresolved deliveries, document history and chat replay pr
   assert.equal((await mailLog(db,{status:'unknown'})).length,1)
   assert.equal((await db('portal_document_delivery').first()).delivery_id,doc)
   await assert.rejects(db('portal_chat_delivery').insert(chat),{code:'23505'})
+
+  const { deliverNextInvitation } = require('../src/lib/invitation-outbox.ts')
+  const blocked = randomUUID()
+  await db('portal_invitation_outbox').insert({ ...mail, id: blocked, event: 'paid', status: 'pending', owner_id: null })
+  const env = { EMAIL_DELIVERY_MODE: 'allowlist', SMTP_HOST: '127.0.0.1', SMTP_PORT: '1',
+    PASSWORD_RESET_ORIGIN: 'http://127.0.0.1:3000', EMAIL_ALLOWED_RECIPIENTS: 'other@example.test' }
+  assert.equal(await deliverNextInvitation(db, env), true)
+  const [cancelled] = await mailLog(db, { event: 'paid', status: 'cancelled' })
+  assert.equal(cancelled.id, blocked)
+  assert.equal(cancelled.attempts[0].reason, 'not_allowed')
+  assert.equal(cancelled.can_retry, false)
+  assert.equal(await deliverNextInvitation(db, env), false)
 })

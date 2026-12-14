@@ -31,6 +31,14 @@ function destination(email: string, env: NodeJS.ProcessEnv, local: boolean) {
   }
 }
 
+export function blockedReason(email: string, env: NodeJS.ProcessEnv) {
+  const config = smtpConfig(env)
+  if (!config) return "smtp_config"
+  if (!mailbox.safeParse(email).success) return "invalid_email"
+  if (env.EMAIL_DELIVERY_MODE === "allowlist" && !destination(email, env, config.local)) return "not_allowed"
+  return "delivery_policy"
+}
+
 export async function sendInvitationMail(invitation: Invitation, env: NodeJS.ProcessEnv) {
   const { role, email, token, expiresAt } = invitation
   if (!(expiresAt.getTime() > Date.now())) return "expired"
