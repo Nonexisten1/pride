@@ -1,3 +1,5 @@
+import { observeMail } from "../../lib/mail-metrics"
+import { portalDb } from "../../lib/portal-db"
 import { observePrivateVolume } from "../../lib/private-files"
 import type { LoaderOptions } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, Module } from "@medusajs/framework/utils"
@@ -11,6 +13,7 @@ async function loadPoolMetrics({ container }: LoaderOptions) {
   const connection = container.resolve<{ client?: { pool?: PostgresPool } } | undefined>(
     ContainerRegistrationKeys.PG_CONNECTION, { allowUnregistered: true },
   )
+  if (connection) observeMail(portalMetrics, portalDb(container))
   if (connection?.client?.pool) observePostgresPool(connection.client.pool, portalMetrics)
 }
 

@@ -46,6 +46,7 @@ export default async function Staff({ searchParams }: { searchParams: Promise<{ 
       {!administrator && <a href="/staff/notifications">Уведомления</a>}
       <a href="/staff/orders">Заказы покупателей</a>
       {administrator && <a href="/staff/team">Сотрудники продавца</a>}
+      {administrator && <a href="/staff/mail-log">Журнал отправлений</a>}
     </nav>
     <form action="/staff" className="mb-6 flex flex-wrap items-end gap-3">
       {companiesView && <input type="hidden" name="view" value="companies" />}

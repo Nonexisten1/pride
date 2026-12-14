@@ -16,6 +16,7 @@ test('transactional invitations survive restart, revalidate access and avoid con
   const statements = []
   await Migration20261212120000.prototype.up.call({ addSql: sql => statements.push(sql) })
   for (const sql of statements) await db.raw(sql)
+  await db.schema.alterTable("portal_invitation_attempt", table => table.text("reason"))
   await db.raw(`create table portal_staff_invitation (id text primary key, email text, token_hash text, expires_at timestamptz, deleted_at timestamptz);
     create table portal_company (id text primary key, status text, deleted_at timestamptz);
     create table portal_company_member (id text primary key, company_id text, email text, invitation_hash text, invitation_expires_at timestamptz, disabled_at timestamptz, deleted_at timestamptz, customer_id text);
@@ -105,6 +106,7 @@ test('legacy and disabled authors fall back to subscribed active buyers of the o
     await migration.prototype.up.call({ addSql: sql => statements.push(sql) })
   }
   for (const sql of statements) await db.raw(sql)
+  await db.schema.alterTable("portal_invitation_attempt", table => table.text("reason"))
   const recipients = async () => (await db.raw("select owner_id from portal_recipients('order','paid') order by owner_id")).rows.map(r => r.owner_id)
   assert.deepEqual(await recipients(), ['a','b'])
   await db('portal_order_request').where({id:'order'}).update({author_id:'first'})

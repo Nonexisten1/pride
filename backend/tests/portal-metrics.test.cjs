@@ -65,3 +65,17 @@ test("serves staging metrics only with the configured bearer token", async (t) =
   assert.equal(authorized.status, 200)
   assert.match(authorized.body, /portal_http_requests_total\{method="GET",route="\/portal\/callback-hours",status="200"\} 1/)
 })
+
+test('mail gauges publish only aggregate counts, age and worker state',async()=>{
+  const {Registry}=require('prom-client')
+  const {observeMail}=require('../src/lib/mail-metrics.ts')
+  const registry=new Registry()
+  const db={raw:async()=>({rows:[{pending:4,failed:1,unknown:0,retrying:2,processing:0,sent:9,oldest:38,worker:1,email:'private@example.test'}]})}
+  observeMail(registry,db)
+  observeMail(registry,db)
+  const metrics=await registry.metrics()
+  assert.match(metrics,/portal_mail_messages\{status="pending"\} 4/)
+  assert.match(metrics,/portal_mail_oldest_seconds 38/)
+  assert.match(metrics,/portal_mail_worker_active 1/)
+  assert.doesNotMatch(metrics,/private@example.test/)
+})

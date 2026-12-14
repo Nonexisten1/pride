@@ -101,7 +101,7 @@ export async function listChat(req: MedusaRequest, staff: boolean) {
       and deleted_at is null and ?::text is null order by created_at desc limit 1)) suggested
     from portal_chat_audience where company_id=? order by email`,
   [order_id ?? null,participant.company_id,participant.company_id,order_id ?? null,participant.company_id]) : undefined
-  const copies = staff ? await db("portal_chat_delivery as d").join("portal_invitation_outbox as o", "d.delivery_id", "o.id")
+  const copies = staff ? await db("portal_chat_delivery as d").join("portal_mail_log as o", "d.delivery_id", "o.id")
     .whereNotNull("d.copy_request").whereIn("d.message_id", page.map(row => row.id))
     .select("d.message_id", "o.email", "o.status", "o.created_at").orderBy("o.created_at", "desc") : []
   return { ...(recipients && { recipients: recipients.rows }), messages: page.map(({ attachment_name, attachment_size, private_files, ...row }) => ({

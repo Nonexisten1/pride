@@ -43,6 +43,7 @@ test('chat credit is per recipient and version; manual and edit actions do not e
   await db.raw(`create table portal_company(id text primary key);
     create table portal_order_request(id text primary key, company_id text not null);
     create table portal_invitation_outbox(id uuid primary key, event text, invitation_id text, owner_id text, role text, email text, status text default 'pending');
+    create view portal_mail_log as select * from portal_invitation_outbox;
     create table portal_chat_delivery(message_id text, owner_id text, delivery_id uuid, copy_request uuid);
     create table portal_chat_audience(company_id text, owner_id text, email text);
     insert into portal_chat_audience values ('a','first','one@example.test'),('a','second','two@example.test'),('b','foreign','three@example.test');
