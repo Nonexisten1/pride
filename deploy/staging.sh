@@ -79,12 +79,19 @@ replace_backend() (
 
 case "$mode" in
   deploy)
+    if ! cmp -s compose.yaml .compose.yaml.pending && ! cmp -s compose.yaml .compose.yaml.managed; then
+      echo 'Local compose.yaml differs from the managed version. Reconcile it before deployment.' >&2
+      exit 1
+    fi
     if [[ ! -e .env.invitation ]]; then
       key=$(openssl rand -hex 32)
       printf 'INVITATION_MAIL_KEY=%s\n' "$key" > .env.invitation.tmp
       mv -T -- .env.invitation.tmp .env.invitation
     fi
     grep -Eq '^INVITATION_MAIL_KEY=[a-f0-9]{64}$' .env.invitation
+    docker compose --env-file staging.env -f .compose.yaml.pending -f .uploads.compose.yaml.pending config --quiet
+    mv -fT -- .compose.yaml.pending compose.yaml
+    cp -- compose.yaml .compose.yaml.managed
     mv -fT -- .uploads.compose.yaml.pending uploads.compose.yaml
     if [[ "$grafana_url" != - ]]; then
       bundle=${6:?Monitoring bundle is required}
@@ -133,6 +140,23 @@ case "$mode" in
       [[ -n "$container" ]]
       [[ $(docker inspect -f '{{.State.Running}} {{.Config.Image}}' "$container") == "true ${!key}" ]]
     done
+    frontend=$("${compose[@]}" ps -q frontend)
+    docker exec -i "$frontend" /nodejs/bin/node - "${6:?Public portal origin is required}" <<'JS'
+const WebSocket = require('ws')
+const origin = process.argv[2]
+const socket = new WebSocket(new URL('/chat-live', origin.replace('https:', 'wss:')), {
+  origin, headers: { Cookie: 'pride_customer=staging-smoke-invalid' }, handshakeTimeout: 8000,
+})
+const timeout = setTimeout(() => { console.error('Chat smoke timed out'); process.exit(1) }, 12000)
+socket.on('open', () => console.log('Chat WebSocket opened'))
+socket.on('error', error => { console.error(error.message); process.exit(1) })
+socket.on('message', () => { console.error('Invalid session received chat data'); process.exit(1) })
+socket.on('close', code => {
+  clearTimeout(timeout)
+  console.log('Chat close code:', code)
+  if (code !== 1008) process.exitCode = 1
+})
+JS
     backend=$("${compose[@]}" ps -q backend)
     if [[ $(mounted_upload_volume "$backend") != "$upload_volume" ]]; then
       echo 'The staging backend needs a persistent volume for Medusa uploads' >&2

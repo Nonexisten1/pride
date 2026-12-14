@@ -628,7 +628,7 @@ jobs:
           : "${SSH_KNOWN_HOSTS:?Set the staging known_hosts entry}"
           [[ "$STAGING_USER" =~ ^[a-z_][a-z0-9_-]*$ && "$STAGING_HOST" =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ ]]
           [[ "$STAGING_PATH" =~ ^/[a-zA-Z0-9._/-]+$ ]]
-          [[ "$STAGING_FRONTEND_URL" == https://* && "$STAGING_BACKEND_HEALTH_URL" == https://* ]]
+          [[ "$STAGING_FRONTEND_URL" =~ ^https://[a-zA-Z0-9.-]+/?$ && "$STAGING_BACKEND_HEALTH_URL" == https://* ]]
           [[ -z "$STAGING_GRAFANA_URL" || "$STAGING_GRAFANA_URL" =~ ^https://[a-zA-Z0-9][a-zA-Z0-9.-]*/?$ ]]
           install -m 700 -d "$HOME/.ssh"
           umask 077
@@ -651,13 +651,14 @@ jobs:
               echo 'Set SMTP_USER and SMTP_PASSWORD in the staging environment.' >&2
               exit 1
             }
-            [[ "$STAGING_FRONTEND_URL" =~ ^https://[a-zA-Z0-9.-]+/?$ ]]
           fi
           if [[ -n "$SMTP_USER" ]]; then
             printf 'SMTP_HOST=smtp.gmail.com\nSMTP_PORT=587\nSMTP_USER=%s\nSMTP_PASSWORD=%s\nPASSWORD_RESET_ORIGIN=%s\n' \
               "$SMTP_USER" "$SMTP_PASSWORD" "${STAGING_FRONTEND_URL%/}"
           fi | ssh "${ssh_options[@]}" "$STAGING_USER@$STAGING_HOST" \
             "umask 077; cd '$STAGING_PATH' && tmp=\$(mktemp .smtp.env.XXXXXX) && { cat > \"\$tmp\" && mv -fT -- \"\$tmp\" .smtp.env || { rm -f -- \"\$tmp\"; exit 1; }; }"
+          scp "${ssh_options[@]}" deploy/compose.yaml \
+            "$STAGING_USER@$STAGING_HOST:$STAGING_PATH/.compose.yaml.pending"
           scp "${ssh_options[@]}" deploy/uploads.compose.yaml \
             "$STAGING_USER@$STAGING_HOST:$STAGING_PATH/.uploads.compose.yaml.pending"
           bundle=".monitoring-$GITHUB_SHA.tar.gz"
@@ -683,7 +684,7 @@ jobs:
           done
           node .github/ci/staging-smoke.mjs
           ssh -i "$HOME/.ssh/staging" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=10 \
-            "$STAGING_USER@$STAGING_HOST" bash -s -- smoke "$STAGING_PATH" "$BACKEND_IMAGE" "$FRONTEND_IMAGE" "${STAGING_GRAFANA_URL:--}" < deploy/staging.sh
+            "$STAGING_USER@$STAGING_HOST" bash -s -- smoke "$STAGING_PATH" "$BACKEND_IMAGE" "$FRONTEND_IMAGE" "${STAGING_GRAFANA_URL:--}" "${STAGING_FRONTEND_URL%/}" < deploy/staging.sh
           if [[ -n "$STAGING_GRAFANA_URL" ]]; then
             curl -fsS --retry 20 --retry-all-errors --retry-delay 3 --max-time 10 --retry-max-time 90 \
               "${STAGING_GRAFANA_URL%/}/api/health" | jq -e '.database == "ok"'

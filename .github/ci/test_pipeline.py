@@ -173,6 +173,19 @@ class PipelineTest(unittest.TestCase):
         self.assertIn("%/health}/metrics", steps["Smoke"])
         self.assertIn("staging-smoke.mjs", steps["Smoke"])
 
+    def test_release_syncs_base_compose_and_probes_public_chat(self):
+        root = Path(__file__).resolve().parents[2]
+        steps = {step.get("name"): step.get("run", "") for step in self.jobs["release"]["steps"]}
+        self.assertIn("deploy/compose.yaml", steps["Deploy"])
+        self.assertIn("${STAGING_FRONTEND_URL%/}", steps["Smoke"])
+        services = yaml.safe_load((root / "deploy/compose.yaml").read_text(encoding="utf-8"))["services"]
+        self.assertIn("STORE_CORS", services["frontend"]["environment"]["PORTAL_ORIGIN"])
+        script = (root / "deploy/staging.sh").read_text(encoding="utf-8")
+        deploy, _, smoke = script.partition("  smoke)")
+        self.assertLess(deploy.index(".compose.yaml.pending compose.yaml"), deploy.index('pull "${services[@]}"'))
+        self.assertIn("/chat-live", smoke)
+        self.assertIn("1008", smoke)
+
     def test_staging_delivers_upload_settings_for_the_deployed_backend(self):
         root = Path(__file__).resolve().parents[2]
         steps = {step.get("name"): step.get("run", "") for step in self.jobs["release"]["steps"]}

@@ -5,7 +5,7 @@ import { browserBaseURL, readBrowserFixtures, signIn } from "./browser-helpers.m
 
 test.use({ baseURL: browserBaseURL })
 
-test("another manager downloads the XLSX uploaded by the buyer", async ({ page: buyer, browser, baseURL }) => {
+test("manager downloads buyer attachments and replies to the open chat without reload", async ({ page: buyer, browser, baseURL }) => {
   const { approvedBuyer, managers } = readBrowserFixtures()
   const managerAccount = managers?.[1]
   if (!approvedBuyer || !managerAccount) {
@@ -47,6 +47,11 @@ test("another manager downloads the XLSX uploaded by the buyer", async ({ page: 
       manager.getByRole("link", { name: `Скачать ${second}`, exact: true }).click(),
     ])
     expect(await readFile(await document.path())).toEqual(word)
+
+    const reply = randomUUID()
+    await manager.getByLabel("Сообщение", { exact: true }).fill(reply)
+    await manager.getByRole("button", { name: "Отправить", exact: true }).click()
+    await expect(buyer.getByText(reply, { exact: true })).toBeVisible({ timeout: 15000 })
   } finally {
     await manager.close()
   }
