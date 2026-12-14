@@ -157,6 +157,11 @@ class PipelineTest(unittest.TestCase):
         self.assertFalse(job["concurrency"]["cancel-in-progress"])
         names = [step.get("name") for step in job["steps"]]
         self.assertLess(names.index("Deploy"), names.index("Smoke"))
+        self.assertLess(names.index("Smoke"), names.index("Rotate staging images"))
+        rotation = job["steps"][names.index("Rotate staging images")]
+        self.assertNotIn("if", rotation)
+        self.assertIn("STAGING_IMAGE_ROTATION", rotation["env"]["ROTATION"])
+        self.assertIn("deploy/rotate_images.py", rotation["run"])
 
     def test_staging_workflow_delivers_and_checks_monitoring_when_enabled(self):
         release = self.jobs["release"]
