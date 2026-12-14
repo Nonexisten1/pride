@@ -5,7 +5,9 @@ import { customerCompany, actor, admission, checkLock, invalid, locked, parse, s
 import { managerForApprovedCompany, orderNoticeText } from "./order-requests"
 
 import { portalDb } from "./portal-db"
-import { isXlsx, xlsxContentType } from "./chat-xlsx"
+import { privateRoot, saveAttachmentBatch, loadPrivateFile, type AttachmentSet } from "./private-files"
+import { createHash } from "node:crypto"
+import { isDocx, docxContentType, isXlsx, xlsxContentType } from "./chat-xlsx"
 
 const orderId = z.string().min(1).max(100)
 const messageText = z.string().trim().max(2000).refine(value => !/[\u0000\uD800-\uDFFF]/u.test(value))
@@ -15,14 +17,16 @@ const messageSchema = z.object({
   order_id: orderId.optional(),
   text: messageText.refine(value => value.length > 0),
 }).strict()
-const maxAttachmentBytes = 1024 * 1024
+const maxAttachmentBytes = Number(process.env.CHAT_FILE_BYTES ?? 10 * 1024 * 1024)
 const maxImageSide = 4096
-const attachmentSchema = messageSchema.extend({
-  text: messageText.default(""),
-  filename: z.string().trim().max(160).regex(/^[^/\\:\p{C}]+\.(?:pdf|jpe?g|png|xlsx)$/iu),
+const fileSchema = z.object({
+  filename: z.string().trim().max(160).regex(/^[^/\\:\p{C}]+\.(?:pdf|jpe?g|png|xlsx|docx)$/iu),
   content_base64: z.string().min(1).max(Math.ceil(maxAttachmentBytes / 3) * 4),
+}).strict()
+const attachmentSchema = messageSchema.extend({ text: messageText.default(""),
+  files: z.array(fileSchema).min(1).max(Number(process.env.CHAT_FILE_COUNT ?? 5)),
 })
-const downloadSchema = z.object({ message_id: z.string().min(1).max(100) }).strict()
+const downloadSchema = z.object({ index: z.coerce.number().int().nonnegative().default(0), message_id: z.string().min(1).max(100) }).strict()
 const listSchema = z.object({
   order_id: orderId.optional(),
   limit: z.coerce.number().int().min(1).max(100).default(30),
@@ -54,6 +58,7 @@ type FeedRow = {
   text: string | null
   created_at: Date
   status: Parameters<typeof orderNoticeText>[1]
+  private_files?: AttachmentSet | null
   attachment_name: string | null
   attachment_size: number | null
 }
@@ -64,6 +69,7 @@ function attachmentContentType(filename: string) {
     case "jpg":
     case "jpeg": return "image/jpeg"
     case "png": return "image/png"
+    case "docx": return docxContentType
     case "xlsx": return xlsxContentType
   }
 }
@@ -80,10 +86,10 @@ export async function listChat(req: MedusaRequest, staff: boolean) {
   const db = req.scope.resolve<ReturnType<typeof ModulesSdkUtils.createPgConnection>>(ContainerRegistrationKeys.PG_CONNECTION)
   const { rows } = await db.raw<{ rows: FeedRow[] }>(`
     SELECT f.id, f.kind, f.order_id, f.actor_id, f.sender_type, f.text, f.created_at, f.status,
-      f.attachment_name, f.attachment_size, f.actor_id is distinct from ? and r.message_id is null as unread
-    FROM portal_chat_feed f LEFT JOIN portal_chat_read r ON r.message_id=f.id AND r.actor_id=?
+      m.private_files, f.attachment_name, f.attachment_size, f.actor_id is distinct from ? and r.message_id is null as unread
+    FROM portal_chat_feed f LEFT JOIN portal_chat_message m ON m.id=f.id LEFT JOIN portal_chat_read r ON r.message_id=f.id AND r.actor_id=?
     WHERE f.company_id=? AND (?::text IS NULL OR f.order_id=?)
-    ORDER BY created_at DESC, id DESC
+    ORDER BY f.created_at DESC, f.id DESC
     LIMIT ? OFFSET ?
   `, [participant.actor_id, participant.actor_id, participant.company_id, order_id ?? null, order_id ?? null, limit + 1, offset])
 
@@ -98,7 +104,8 @@ export async function listChat(req: MedusaRequest, staff: boolean) {
   const copies = staff ? await db("portal_chat_delivery as d").join("portal_invitation_outbox as o", "d.delivery_id", "o.id")
     .whereNotNull("d.copy_request").whereIn("d.message_id", page.map(row => row.id))
     .select("d.message_id", "o.email", "o.status", "o.created_at").orderBy("o.created_at", "desc") : []
-  return { ...(recipients && { recipients: recipients.rows }), messages: page.map(({ attachment_name, attachment_size, ...row }) => ({
+  return { ...(recipients && { recipients: recipients.rows }), messages: page.map(({ attachment_name, attachment_size, private_files, ...row }) => ({
+    ...(private_files && { attachments: private_files.items.map(({ filename, size }) => ({ filename, size, content_type: attachmentContentType(filename) })) }),
     ...(staff && row.sender_type === "manager" && { can_copy: row.actor_id === participant.actor_id,
       copies: copies.filter(item => item.message_id === row.id) }),
     ...row, text: row.text ?? orderNoticeText(row.order_id!, row.status),
@@ -158,6 +165,7 @@ function isBoundedJpeg(bytes: Buffer) {
 
 // shortcut: check file structure and dimensions without decoding or scanning, revisit for inline previews or production uploads.
 async function matchesAttachmentType(bytes: Buffer, type: ReturnType<typeof attachmentContentType>) {
+  if (type === docxContentType) return isDocx(bytes)
   if (type === xlsxContentType) return isXlsx(bytes)
   if (type === "image/png") return isBoundedPng(bytes)
   if (type === "image/jpeg") return isBoundedJpeg(bytes)
@@ -165,14 +173,20 @@ async function matchesAttachmentType(bytes: Buffer, type: ReturnType<typeof atta
     /%%EOF[\t\n\f\r ]*$/.test(bytes.subarray(-1024).toString("latin1"))
 }
 
-async function readAttachment(body: unknown) {
-  const { filename, content_base64, ...message } = parse(attachmentSchema, body)
-  const bytes = Buffer.from(content_base64, "base64")
-  if (bytes.length > maxAttachmentBytes || bytes.toString("base64") !== content_base64 ||
-      !(await matchesAttachmentType(bytes, attachmentContentType(filename)))) {
-    throw invalid("Attachment must match its PDF, JPEG, PNG or XLSX extension, fit in 1 MiB and have at most 4096 pixels per image side")
+export async function readAttachment(body: unknown) {
+  if (body && typeof body === "object" && "filename" in body && !("files" in body)) {
+    const { filename, content_base64, ...message } = body as Record<string, unknown>
+    body = { ...message, files: [{ filename, content_base64 }] }
   }
-  return { ...message, attachment_name: filename, attachment_size: bytes.length, attachment_data: content_base64 }
+  const { files, ...message } = parse(attachmentSchema, body)
+  const verified: { filename: string; bytes: Buffer; sha256: string }[] = []
+  for (const { filename, content_base64 } of files) {
+    const bytes = Buffer.from(content_base64, "base64")
+    if (bytes.length > maxAttachmentBytes || bytes.toString("base64") !== content_base64 ||
+        !(await matchesAttachmentType(bytes, attachmentContentType(filename)))) throw invalid("Invalid attachment")
+    verified.push({ filename, bytes, sha256: createHash("sha256").update(bytes).digest("hex") })
+  }
+  return { ...message, files: verified }
 }
 
 export function sameRecipients(saved: object | null | undefined, requested: string[] = []) {
@@ -182,10 +196,9 @@ export function sameRecipients(saved: object | null | undefined, requested: stri
 
 export async function sendChat(req: MedusaRequest, staff: boolean, withAttachment = false) {
   const participant = await chatParticipant(req, staff)
-  const input = withAttachment ? await readAttachment(req.body) : {
-    ...parse(messageSchema, req.body), attachment_name: null, attachment_size: null, attachment_data: null,
-  }
-  const { attachment_name, attachment_size, attachment_data } = input
+  const input = withAttachment ? await readAttachment(req.body) : { ...parse(messageSchema, req.body), files: [] }
+  const attachment_name = input.files[0]?.filename ?? null
+  const attachment_size = input.files[0]?.bytes.length ?? null
   const order_id = input.order_id ?? null
   return locked(req.scope, `company:${participant.company_id}`, async signal => {
     const current = await chatParticipant(req, staff)
@@ -201,15 +214,23 @@ export async function sendChat(req: MedusaRequest, staff: boolean, withAttachmen
     }
     const identity = { ...participant, request_id: input.request_id }
     const [existing] = await service.listChatMessages(identity, { take: 1 })
+    const previous = (existing?.private_files as AttachmentSet | null)?.items
+    const sameFiles = previous ? previous.length === input.files.length && previous.every((item, index) =>
+      item.filename === input.files[index].filename && item.sha256 === input.files[index].sha256) :
+      input.files.length <= 1 && existing?.attachment_data === (input.files[0]?.bytes.toString("base64") ?? null)
     if (existing && (!sameRecipients(existing.copy_to, input.copy_to) || existing.text !== input.text || existing.order_id !== order_id ||
-      existing.attachment_name !== attachment_name || existing.attachment_data !== attachment_data)) {
+      existing.attachment_name !== attachment_name || !sameFiles)) {
       throw new MedusaError(MedusaError.Types.CONFLICT, "Message request ID already used")
     }
     if (!existing) await checkOrder(req, participant.company_id, input.order_id)
     checkLock(signal)
+    const private_files = !existing && input.files.length ? await locked(req.scope, "private-files", async fileSignal => {
+      return saveAttachmentBatch(await privateRoot(), input.files, () => checkLock(fileSignal))
+    }) : null
+    checkLock(signal)
     const saved = existing ?? await service.createChatMessages({ ...identity, order_id, text: input.text,
       ...(input.copy_to && { copy_to: Object.fromEntries(input.copy_to.map(id => [id, true])) }),
-      attachment_name, attachment_size, attachment_data })
+      attachment_name, attachment_size, attachment_data: null, private_files })
     const { id, actor_id, sender_type, text, created_at } = saved
     return { created: !existing, message: {
       id, order_id, actor_id, sender_type, text, created_at, kind: attachment_name ? "attachment" : "text", status: null,
@@ -221,16 +242,18 @@ export async function sendChat(req: MedusaRequest, staff: boolean, withAttachmen
 export async function downloadChatAttachment(req: MedusaRequest, res: MedusaResponse, staff: boolean) {
   res.setHeader("Cache-Control", "no-store")
   const participant = await chatParticipant(req, staff)
-  const { message_id } = parse(downloadSchema, req.query)
+  const { message_id, index } = parse(downloadSchema, req.query)
   const [message] = await admission(req.scope).listChatMessages({ id: message_id, company_id: participant.company_id },
-    { take: 1, select: ["attachment_name", "attachment_data"] })
-  const contentType = message?.attachment_name ? attachmentContentType(message.attachment_name) : undefined
-  if (!contentType || !message?.attachment_name || !message.attachment_data) {
+    { take: 1, select: ["attachment_name", "attachment_data", "private_files"] })
+  const stored = (message?.private_files as AttachmentSet | null)?.items[index]
+  const name = stored?.filename ?? (index === 0 ? message?.attachment_name : null)
+  const contentType = name && attachmentContentType(name)
+  if (!contentType || !name || (!stored && !message?.attachment_data)) {
     throw new MedusaError(MedusaError.Types.NOT_FOUND, "Attachment not found")
   }
-  const filename = encodeURIComponent(message.attachment_name).replace(/['()*]/g,
+  const filename = encodeURIComponent(name).replace(/['()*]/g,
     char => `%${char.charCodeAt(0).toString(16).toUpperCase()}`)
-  res.setHeader("Content-Disposition", `attachment; filename="attachment.${contentType === xlsxContentType ? "xlsx" : contentType.split("/")[1]}"; filename*=UTF-8''${filename}`)
+  res.setHeader("Content-Disposition", `attachment; filename="attachment.${contentType === docxContentType ? "docx" : contentType === xlsxContentType ? "xlsx" : contentType.split("/")[1]}"; filename*=UTF-8''${filename}`)
   res.setHeader("X-Content-Type-Options", "nosniff")
-  res.type(contentType).send(Buffer.from(message.attachment_data, "base64"))
+  res.type(contentType).send(stored ? await loadPrivateFile(await privateRoot(), stored) : Buffer.from(message.attachment_data!, "base64"))
 }

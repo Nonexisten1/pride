@@ -1,3 +1,4 @@
+import { observePrivateVolume } from "../../lib/private-files"
 import type { LoaderOptions } from "@medusajs/framework/types"
 import { ContainerRegistrationKeys, Module } from "@medusajs/framework/utils"
 import { portalMetrics } from "../../lib/portal-metrics"
@@ -6,6 +7,7 @@ import AdmissionService from "./service"
 
 async function loadPoolMetrics({ container }: LoaderOptions) {
   if (!process.env.METRICS_TOKEN_FILE && process.env.LOCAL_METRICS_ENABLED !== "true") return
+  if (process.env.PRIVATE_FILES_ROOT) observePrivateVolume(portalMetrics, process.env.PRIVATE_FILES_ROOT)
   const connection = container.resolve<{ client?: { pool?: PostgresPool } } | undefined>(
     ContainerRegistrationKeys.PG_CONNECTION, { allowUnregistered: true },
   )

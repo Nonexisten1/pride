@@ -57,9 +57,9 @@ export async function ChatThread({ query, company }: { query: ChatQuery; company
               href={`${path}?${new URLSearchParams({ order_id: message.order_id })}`}>Переписка по заявке</Link>}
           </div>
           {message.text && <p className="mt-2 whitespace-pre-wrap break-words">{message.text}</p>}
-          {message.attachment && <p className="mt-2"><a href={`/chat/attachments?${new URLSearchParams({
-            message_id: message.id, ...(company && { company_id: company }),
-          })}`}>Скачать {message.attachment.filename}</a></p>}
+          {(message.attachments ?? (message.attachment ? [message.attachment] : [])).map((file, index) => <p key={index} className="mt-2"><a href={`/chat/attachments?${new URLSearchParams({
+            message_id: message.id, ...(index > 0 && { index: String(index) }), ...(company && { company_id: company }),
+          })}`}>Скачать {file.filename}</a></p>)}
           {company && message.copies && <CopyMenu company={company} message={message} recipients={feed.recipients ?? []} />}
         </li>)}
       </ol>}

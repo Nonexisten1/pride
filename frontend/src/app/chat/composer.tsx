@@ -15,18 +15,18 @@ export function ChatComposer({ company, order, recipients = [] }: { company?: st
   const hydrated = useSyncExternalStore(subscribe, () => true, () => false)
   const [copy, setCopy] = useState(false)
   const [text, setText] = useState("")
-  const [attachment, setAttachment] = useState<File>()
+  const [files, setFiles] = useState<File[]>([])
   const [fileInputKey, setFileInputKey] = useState(0)
   const requestId = useRef<string>(undefined)
 
   function clearAttachment() {
-    setAttachment(undefined)
+    setFiles([])
     setFileInputKey(value => value + 1)
     requestId.current = undefined
   }
 
   const [result, submit, pending] = useActionState<{ error?: string; success?: string }, FormData>(async (_, form) => {
-    const error = attachment && chatAttachmentError(attachment)
+    const error = chatAttachmentError(files)
     if (error) return { error }
     const data = new FormData()
     if (company && copy) {
@@ -36,7 +36,7 @@ export function ChatComposer({ company, order, recipients = [] }: { company?: st
     requestId.current ??= crypto.randomUUID()
     data.set("request_id", requestId.current)
     data.set("text", text)
-    if (attachment) data.set("attachment", attachment)
+    for (const file of files) data.append("attachment", file)
     const outcome = await sendMessage(company, order, data)
     if (!outcome.sent) return { error: outcome.error }
     setCopy(false)
@@ -55,15 +55,15 @@ export function ChatComposer({ company, order, recipients = [] }: { company?: st
       }} />
     </label>
     <label>Вложение
-      <input key={fileInputKey} type="file" accept=".pdf,.jpg,.jpeg,.png,.xlsx" disabled={pending} onChange={event => {
-        setAttachment(event.target.files?.[0])
+      <input key={fileInputKey} type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.xlsx,.docx" disabled={pending} onChange={event => {
+        setFiles(Array.from(event.target.files ?? []))
         requestId.current = undefined
       }} />
     </label>
-    <p className="text-sm">PDF, JPEG, PNG или XLSX до 1 МиБ.</p>
-    {attachment && <div className="flex flex-wrap items-center gap-3">
-      <p>Выбран файл {attachment.name}</p>
-      <button type="button" className="secondary" onClick={clearAttachment} disabled={pending}>Убрать файл</button>
+    <p className="text-sm">До 5 файлов по 10 МиБ: PDF, JPEG, PNG, XLSX или DOCX.</p>
+    {files.length > 0 && <div className="flex flex-wrap items-center gap-3">
+      <p>{files.map(file => file.name).join(", ")}</p>
+      <button type="button" className="secondary" onClick={clearAttachment} disabled={pending}>Убрать вложения</button>
     </div>}
     {company && recipients.length > 0 && <fieldset disabled={!hydrated || pending} className="grid gap-2">
       <label><input type="checkbox" checked={copy} onChange={event => {
@@ -73,7 +73,7 @@ export function ChatComposer({ company, order, recipients = [] }: { company?: st
       {copy && <Recipients recipients={recipients} />}
     </fieldset>}
     <Feedback {...result} />
-    <button className="justify-self-start" disabled={pending || (!text.trim() && !attachment)}>
+    <button className="justify-self-start" disabled={pending || (!text.trim() && !files.length)}>
       {pending ? "Отправляем…" : "Отправить"}
     </button>
   </form>

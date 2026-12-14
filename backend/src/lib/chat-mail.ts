@@ -1,3 +1,4 @@
+import type { AttachmentSet } from "./private-files"
 import { randomUUID } from "node:crypto"
 import { forbidden } from "./admission"
 import type { portalDb } from "./portal-db"
@@ -50,7 +51,7 @@ export async function copyMessage(db: Database, viewer: Viewer, id: string, reci
 }
 
 export async function chatMail(db: Database, task: { id: string; email: string }) {
-  const { rows } = await db.raw(`select m.text, m.attachment_name, m.attachment_data
+  const { rows } = await db.raw(`select m.text, m.attachment_name, m.attachment_data, m.private_files
     from portal_chat_delivery d join portal_chat_message m on m.id=d.message_id and m.deleted_at is null
     join portal_chat_audience a on a.owner_id=d.owner_id and a.actor_id=d.actor_id and a.email=?
     where d.delivery_id=? and (a.company_id=m.company_id or a.role='manager')
@@ -59,5 +60,5 @@ export async function chatMail(db: Database, task: { id: string; email: string }
       and not exists (select from portal_chat_read r where r.message_id=m.id and r.actor_id=d.actor_id)
       and not exists (select from portal_chat_delivery c where c.owner_id=d.owner_id and c.message_id=m.id and c.copy_request is not null)))
     order by m.created_at,m.id`, [task.email,task.id])
-  return rows as { text: string; attachment_name: string | null; attachment_data: string | null }[]
+  return rows as { text: string; attachment_name: string | null; attachment_data: string | null; private_files?: AttachmentSet | null }[]
 }

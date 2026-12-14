@@ -94,3 +94,26 @@ test('manual copy attaches the file while a digest only names it', async t => {
   assert.ok(messages[0].body.includes(file))
   assert.ok(!messages[1].body.includes(file))
 })
+
+test('private copies verify bytes before SMTP and missing files do not block digests', async t => {
+  const fs = require('node:fs/promises')
+  const { join } = require('node:path')
+  const { sendChatMail } = require('../src/lib/invitation-mail.ts')
+  const { env, messages } = await inbox(t)
+  const root = await fs.mkdtemp(join(require('node:os').tmpdir(), 'mail-volume-'))
+  t.after(() => fs.rm(root, {force:true,recursive:true}))
+  const bytes = Buffer.from('file')
+  const key = require('node:crypto').randomUUID()
+  const file = { key, filename:'private.pdf', size:bytes.length, sha256:require('node:crypto').createHash('sha256').update(bytes).digest('hex') }
+  await fs.writeFile(join(root,key),bytes)
+  const task = {email:invitation.email,event:'copy',entries:[{text:'quote',private_files:{items:[file]}}]}
+  const config = {...env,EMAIL_DELIVERY_MODE:'capture',PRIVATE_FILES_ROOT:root}
+  await sendChatMail(task,config)
+  assert.match(messages[0].body,/attachment; filename=private.pdf/)
+  assert.ok(messages[0].body.includes(bytes.toString('base64')))
+  await fs.unlink(join(root,key))
+  await assert.rejects(sendChatMail(task,config), {code:'EPRIVATEFILE'})
+  await sendChatMail({...task,event:'digest'},config)
+  assert.equal(messages.length,2)
+  assert.ok(!messages[1].body.includes(bytes.toString('base64')))
+})
