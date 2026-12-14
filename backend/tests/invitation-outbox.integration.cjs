@@ -66,6 +66,8 @@ test('transactional invitations survive restart, revalidate access and avoid con
   await deliverNextInvitation(db,env,send)
   assert.equal(sent.length,2)
   assert.equal((await db('portal_invitation_outbox').where({status:'cancelled'})).length,2)
+  assert.deepEqual(await db('portal_invitation_attempt').where({status:'cancelled'}).pluck('reason'),
+    ['invitation_inactive', 'invitation_inactive'])
   await enqueue('manager')
   await deliverNextInvitation(db,env,async()=>{ throw Object.assign(Error('temporary'),{responseCode:451}) })
   assert.equal(await deliverNextInvitation(db,env,send),false)

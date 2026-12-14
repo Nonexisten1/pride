@@ -13,6 +13,14 @@ const events: Record<string, string> = {
   disabled: "Отключение доступа", copy: "Копия сообщения", digest: "Сводка", document: "Документ",
 }
 const reasons: Record<string, string> = {
+  not_allowed: "Адрес не входит в список разрешённых получателей",
+  smtp_config: "Не настроен SMTP или адрес портала",
+  invalid_email: "Некорректный адрес получателя",
+  delivery_policy: "Отправка запрещена настройками доставки",
+  invitation_inactive: "Приглашение истекло или больше не действует",
+  recipient_inactive: "Получатель больше не подходит для этого уведомления",
+  document_inactive: "Версия документа или доступ получателя изменились",
+  chat_inactive: "Для получателя больше нет доступных сообщений к отправке",
   partial: "SMTP принял только часть писем. Проверьте отправку у провайдера.",
   smtp_rejected: "Отказ SMTP", smtp_temporary: "Временный отказ SMTP", dns: "Ошибка DNS",
   size: "Превышен размер письма", attachment: "Вложение недоступно", uncertain: "Нет подтверждения SMTP",
@@ -70,9 +78,12 @@ export default async function MailLog({ searchParams }: { searchParams: Promise<
           <strong>{events[entry.event] ?? entry.event}</strong><span>{statuses[entry.status]}</span>
         </div>
         <p className="break-all">{entry.email} · {time(entry.created_at)}</p>
+        {entry.status === "cancelled" && !entry.attempts.some(a => a.status === "cancelled") &&
+          <p>Причина отмены не записана</p>}
         {entry.attempts.length > 0 && <details><summary>Попытки: {entry.attempts.length}</summary>
           {entry.attempts.map(a => <p key={a.attempt}>№{a.attempt} · {time(a.started_at)} · {statuses[a.status]}
-            {a.reason && ` · ${reasons[a.reason]}`}</p>)}
+            {a.reason && Object.hasOwn(reasons, a.reason) ? ` · ${reasons[a.reason]}` :
+              a.status === "cancelled" && " · Причина отмены не записана"}</p>)}
         </details>}
         {entry.can_retry && <form action={retry}><input type="hidden" name="id" value={entry.id} />
           <button type="submit">Повторить отправку</button></form>}

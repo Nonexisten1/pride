@@ -165,3 +165,14 @@ test('chat copies split by encoded size, preflight the last file and never repla
   const rejected = await inbox(t, 0)
   await assert.rejects(send(rejected.env, 3000), {responseCode: 450})
 })
+
+test('blocked deliveries distinguish an absent SMTP configuration from a restricted address', async t => {
+  const { env, messages } = await inbox(t)
+  const { blockedReason } = require('../src/lib/invitation-mail.ts')
+  const restricted = { ...env, EMAIL_DELIVERY_MODE: 'allowlist', EMAIL_ALLOWED_RECIPIENTS: 'other@example.test' }
+  assert.equal(await sendInvitationMail(invitation, restricted), 'blocked')
+  assert.equal(blockedReason(invitation.email, restricted), 'not_allowed')
+  assert.equal(blockedReason(invitation.email, {}), 'smtp_config')
+  assert.equal(blockedReason('invalid', restricted), 'invalid_email')
+  assert.deepEqual(messages, [])
+})

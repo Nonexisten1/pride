@@ -4,7 +4,7 @@ import type { Context } from "@medusajs/framework/types"
 import type AdmissionService from "../modules/admission/service"
 import { tokenHash } from "../modules/admission/policy.cjs"
 import { chatMail } from "./chat-mail"
-import { sendDocumentMail, sendChatMail, sendInvitationMail, sendEventMail, type EventTask } from "./invitation-mail"
+import { blockedReason, sendDocumentMail, sendChatMail, sendInvitationMail, sendEventMail, type EventTask } from "./invitation-mail"
 import type { portalDb } from "./portal-db"
 
 type Database = ReturnType<typeof portalDb>
@@ -64,6 +64,13 @@ export function failureReason(error: unknown) {
   return "uncertain"
 }
 
+function inactiveReason(event: Task["event"]) {
+  if (!event) return "invitation_inactive"
+  if (event === "document") return "document_inactive"
+  if (event === "digest" || event === "copy") return "chat_inactive"
+  return "recipient_inactive"
+}
+
 function errorStatus(reason: string, attempt: number) {
   if (reason === "size" || reason === "smtp_rejected") return "failed"
   if (reason === "uncertain" || reason === "partial") return "unknown"
@@ -100,11 +107,13 @@ export async function deliverNextInvitation(db: Database, env: NodeJS.ProcessEnv
         message = { role: row.role, email: row.email, token, expiresAt: new Date(expiry) }
       }
     }
+    const attempt = row.attempts + 1
     if (!message) {
-      await task.update({ status: "cancelled" })
+      const reason = inactiveReason(row.event)
+      await task.update({ status: "cancelled", attempts: attempt })
+      await trx("portal_invitation_attempt").insert({ delivery_id: row.id, attempt, status: "cancelled", reason })
       return null
     }
-    const attempt = row.attempts + 1
     const started = row.started_at ?? new Date()
     await task.update({ status: "processing", attempts: attempt, started_at: started })
     await trx("portal_invitation_attempt").insert({ delivery_id: row.id, attempt, status: "processing" })
@@ -118,6 +127,8 @@ export async function deliverNextInvitation(db: Database, env: NodeJS.ProcessEnv
     const result = "document" in message ? await sendDocumentMail(message, env) :
       "entries" in message ? await sendChatMail(message, env) : "event" in message ? await sendEventMail(message, env) : await send(message, env)
     status = result === "sent" ? "sent" : "cancelled"
+    if (result === "blocked") reason = blockedReason(row.email, env)
+    if (result === "expired") reason = "invitation_inactive"
   } catch (error) {
     reason = failureReason(error)
     status = errorStatus(reason, attempt)

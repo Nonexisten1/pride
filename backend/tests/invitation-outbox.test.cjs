@@ -107,3 +107,26 @@ test('SMTP diagnostics expose only safe categories without addresses or links', 
     assert.equal(failureReason({...error,response}),expected)
   }
 })
+
+for (const [event, reason] of [
+  ['document', 'document_inactive'], ['digest', 'chat_inactive'], ['copy', 'chat_inactive'],
+  ['paid', 'recipient_inactive'], [null, 'invitation_inactive'],
+]) {
+  test(`ineligible ${event ?? 'invitation'} records a cancellation before SMTP`, async t => {
+    const db = require('knex')({ client: 'pg' })
+    t.after(() => db.destroy())
+    const row = { id: 'delivery', attempts: 1, role: 'manager', email: 'test@example.test',
+      event, invitation_id: 'source', owner_id: 'owner' }
+    const responses = [{ paused: false }, row, undefined]
+    const attempts = []
+    db.client.runner = query => ({ run: async () => {
+      const sql = query.toSQL()
+      if (sql.method === 'first') return responses.shift()
+      if (sql.method === 'insert') attempts.push(query._single.insert)
+      return { rows: [], rowCount: 0 }
+    } })
+    const store = { transaction: run => run(db) }
+    await deliverNextInvitation(store, env, async () => assert.fail('Unexpected send'))
+    assert.deepEqual(attempts, [{ delivery_id: row.id, attempt: 2, status: 'cancelled', reason }])
+  })
+}
