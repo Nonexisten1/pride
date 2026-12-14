@@ -1,4 +1,4 @@
-import { createTransport } from "nodemailer"
+import MailComposer from "nodemailer/lib/mail-composer"
 
 export const categories = ["Счёт на оплату", "Счёт-фактура", "УПД", "Товарная накладная",
   "Транспортная накладная", "Акт", "Договор", "Спецификация", "Коммерческое предложение",
@@ -8,11 +8,9 @@ type FilePart = { filename: string; content: Buffer }
 type Letter = { from: string; to: string; subject: string; text: string; html?: string }
 
 export async function prepareLetters(body: Letter, files: FilePart[], limit: number) {
-  const encoder = createTransport({ streamTransport: true, buffer: true, newline: "windows" })
-  async function encode(attachments: FilePart[]) {
-    const { message } = await encoder.sendMail({ ...body, attachments })
-    if (!Buffer.isBuffer(message)) throw new Error("Expected buffered mail")
-    return message
+  function encode(attachments: FilePart[]) {
+    const message = { ...body, attachments, newline: "windows" }
+    return new MailComposer(message).compile().build()
   }
   const letters: Buffer[] = []
   let group: FilePart[] = []

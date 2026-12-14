@@ -4,6 +4,8 @@ umask 077
 
 mode=$1
 cd "$2"
+exec 9<.
+flock -n 9 || { echo "Staging directory busy" >&2; exit 1; }
 export BACKEND_IMAGE=$3 FRONTEND_IMAGE=$4
 grafana_url=${5:--}
 compose=(docker compose --env-file staging.env -f compose.yaml -f uploads.compose.yaml)

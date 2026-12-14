@@ -3,6 +3,15 @@ const {test} = require('node:test')
 const assert = require('node:assert/strict')
 const {prepareLetters} = require('../src/lib/document-policy.ts')
 
+test('document preflight builds MIME locally without creating a delivery transport', async t => {
+  const transport = t.mock.method(require('nodemailer'), 'createTransport')
+  const body = { from: 'a@example.test', to: 'b@example.test', subject: 'Test', text: 'one\ntwo' }
+  const [raw] = await prepareLetters(body, [{ filename: 'test.pdf', content: Buffer.from('file') }], 10000)
+  assert.equal(transport.mock.callCount(), 0)
+  assert.ok(Buffer.isBuffer(raw))
+  assert.doesNotMatch(raw.toString(), /(?<!\r)\n/)
+})
+
 test('each MIME part fits the limit after encoding and carries its original bytes exactly once', async () => {
   const body = { from:'a@example.test',to:'b@example.test',subject:'Документы',text:'Текст' }
   const files = [1,2,3].map(n => ({filename:`счёт-${n}.pdf`,content:Buffer.alloc(5000,n)}))

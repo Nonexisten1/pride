@@ -49,6 +49,7 @@ jobs:
         run: |
           python -m pip install PyYAML==6.0.3
           python -B .github/ci/test_pipeline.py
+          python -B deploy/test_rotation.py
       - uses: actions/setup-node@v6
         with:
           node-version: ${{ env.NODE_VERSION }}
@@ -689,3 +690,12 @@ jobs:
             [[ $(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' "${STAGING_GRAFANA_URL%/}/api/search") == 401 ]]
             [[ $(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' "${STAGING_BACKEND_HEALTH_URL%/health}/metrics") == 404 ]]
           fi
+      - name: Rotate staging images
+        env:
+          ROTATION: ${{ vars.STAGING_IMAGE_ROTATION }}
+        run: |
+          mode=()
+          if [[ "$ROTATION" == apply ]]; then mode=(--apply); fi
+          ssh -i "$HOME/.ssh/staging" -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=10 \
+            "$STAGING_USER@$STAGING_HOST" python3 - "$STAGING_PATH" --record "$GITHUB_RUN_ID" "$GITHUB_SHA" \
+            "$BACKEND_IMAGE" "$FRONTEND_IMAGE" "${mode[@]}" < deploy/rotate_images.py
