@@ -1,3 +1,5 @@
+import type { DocumentMail } from "./documents"
+import { prepareLetters } from "./document-policy"
 import { join } from "node:path"
 import { loadPrivateFile, type AttachmentSet } from "./private-files"
 import { z } from "@medusajs/framework/zod"
@@ -110,9 +112,41 @@ async function sendPortalMail(email: string, env: NodeJS.ProcessEnv, title: stri
 
   const prefix = env.EMAIL_DELIVERY_MODE === "capture" ? "" : "[STAGING] "
   const transport = createTransport({ ...config.transport, requireTLS: !config.local })
-  await transport.sendMail({
-    from: config.from, to, subject: prefix + title, textEncoding: "base64",
-    ...body,
+  const message = { from: config.from, to, subject: prefix + title, text: body.text, html: body.html }
+  if (body.attachments?.length) {
+    const letters = await prepareLetters(message, body.attachments, Number(env.EMAIL_MESSAGE_BYTES ?? 25 * 1024 ** 2))
+    for (const [index, raw] of letters.entries()) {
+      try {
+        await transport.sendMail({ envelope: { from: config.from, to }, raw })
+      } catch (cause) {
+        if (index === 0) throw cause
+        // Retrying the whole task would duplicate the already accepted parts.
+        throw Object.assign(new Error("Partial SMTP acceptance"), { cause, code: "EPARTIALMAIL" })
+      }
+    }
+  } else {
+    await transport.sendMail({ ...message, textEncoding: "base64" })
+  }
+  return "sent"
+}
+
+export async function sendDocumentMail({ email, document }: { email: string; document: DocumentMail }, env: NodeJS.ProcessEnv) {
+  const title = document.cancelled ? "Документ аннулирован" : document.version > 1 ? "Документ заменён" : "Новый документ"
+  const text = `${title}: ${document.category}, версия ${document.version}`
+  if (document.cancelled) return sendPortalMail(email, env, `Pride: ${title}`, { text, html: `<p>${text}</p>` })
+  const config = smtpConfig(env)
+  if (!config) return "blocked"
+  const to = destination(email, env, config.local)
+  if (!to) return "blocked"
+  const root = env.PRIVATE_FILES_ROOT || join(process.cwd(), ".private-files")
+  const content = await loadPrivateFile(root, document.file).catch(cause => {
+    throw Object.assign(new Error("Private document unavailable"), { cause, code: "EPRIVATEFILE" })
   })
+  const prefix = env.EMAIL_DELIVERY_MODE === "capture" ? "" : "[STAGING] "
+  const from = config.from
+  const [raw] = await prepareLetters({ from, to, subject: `${prefix}Pride: ${title}`, text, html: `<p>${text}</p>` },
+    [{ filename: document.file.filename, content }], Number(env.EMAIL_MESSAGE_BYTES ?? 25 * 1024 ** 2))
+  const transport = createTransport({ ...config.transport, requireTLS: !config.local })
+  await transport.sendMail({ envelope: { from, to }, raw })
   return "sent"
 }
