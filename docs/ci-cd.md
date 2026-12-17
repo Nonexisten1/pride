@@ -210,9 +210,14 @@ ON CONFLICT (singleton) DO UPDATE SET paused = false, approved_table = excluded.
 `git worktree` выполните в PowerShell:
 
 ```powershell
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 $gitCommonDir = git rev-parse --path-format=absolute --git-common-dir
-$runner = Join-Path (Split-Path -Parent $gitCommonDir) '.github/ci/run-local-pr.ps1'
+if ($LASTEXITCODE) { throw 'Не удалось определить основной репозиторий' }
+$primary = Split-Path -Parent $gitCommonDir
+$runner = Join-Path $primary '.github/ci/run-local-pr.ps1'
+if (-not (Test-Path -LiteralPath $runner -PathType Leaf)) { throw "Нет скрипта: $runner" }
 & $runner
+if ($LASTEXITCODE) { throw 'Локальные проверки не прошли' }
 ```
 
 Из отдельного клона вызовите тот же скрипт по абсолютному пути из основной
@@ -224,10 +229,13 @@ Bun 1.4.4 и Python. Runner запускает `act` с `--rm`. Не откры�
 ## Предварительный анализ SonarCloud
 
 Если на рабочей машине настроены SonarScanner и `.tools/sonar-local/run.ps1`,
-запустите проверку исходников из PowerShell 7 перед отправкой коммита:
+запустите проверку исходников из того же окна PowerShell 7 в проверяемом
+worktree перед отправкой коммита. Переменная `$primary` задана выше:
 
 ```powershell
-pwsh -NoProfile -File .\.tools\sonar-local\run.ps1 -Mode candidate -Ref '<коммит>'
+$commit = git rev-parse HEAD
+if ($LASTEXITCODE) { throw 'Не удалось определить коммит' }
+& (Join-Path $primary '.tools/sonar-local/run.ps1') -Mode candidate -Ref $commit
 ```
 
 Скрипт загружает отчёт в отдельный проект `nonexisten1_pride-local-checks`,
