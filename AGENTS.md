@@ -2,22 +2,20 @@
 
 ## Project structure and module organization
 
-This workspace currently has no source code, tests, assets, package manifest,
-or Git metadata. Treat it as a starting point; no application architecture
-has been established.
+Keep the primary checkout on a clean `main`. Fetch `origin/main`, update
+`main` with `git merge --ff-only origin/main`, then create a separate worktree
+and branch from `origin/main` for each task. Use the same Git installation
+for the worktree throughout its lifetime (Windows Git for the local PR runner).
 
-When adding the first implementation, group files by responsibility. Use
-`src/`, `tests/`, and `assets/` if they suit the chosen stack, and document
-actual paths in a root `README.md`. Create directories only when needed.
+After merge, fast-forward the primary checkout again. Check the worktree for
+uncommitted, untracked and ignored files before removing it. Preserve local
+data. Remove only the finished worktree and its merged local branch. Do not
+run blanket worktree pruning or clean ignored files in the primary checkout.
 
 ## Build, test, and development commands
 
-No build, test, or local development commands are configured yet. Do not
-assume `npm test`, `make build`, or another stack-specific command works.
-
-When introducing tooling, document prerequisite versions, installation,
-local startup, build, and test commands in `README.md`. Keep commands
-reproducible from the repository root and commit required configuration.
+Use `README.md` for local setup and `docs/ci-cd.md` for PR checks.
+Update the relevant instructions when commands or prerequisites change.
 
 ## Coding style and naming conventions
 
@@ -31,8 +29,8 @@ abstractions or dependencies without a concrete need.
 
 ## Testing guidelines
 
-No testing framework or coverage threshold is configured. Choose a framework
-appropriate to the first implementation and document how to run it.
+Use the existing test suites in `backend/tests` and `frontend/tests`. The
+local PR check requires 80% coverage of changed executable lines.
 
 Test observable behavior, failure cases, and boundary conditions. Add a
 regression test for bug fixes. Name tests after the behavior they verify
@@ -42,7 +40,7 @@ and follow the framework's discovery conventions.
 
 Write PR titles and descriptions in Russian and commit messages in English.
 
-Before opening or updating a PR, including a draft, run the primary checkout's
+Before pushing a PR commit or opening a PR (including a draft), run the primary checkout's
 `run-local-pr.ps1` from a clean checkout of the exact PR commit. Use the command
 under [Local PR checks](docs/ci-cd.md#локальные-проверки-перед-pr). The runner
 invokes `act` with `--rm`. If the commit changes, rerun it before pushing. If
@@ -55,8 +53,7 @@ separate local-checks project, never the main project or the live PR analysis.
 Fix findings in new code before pushing. If preflight is unavailable, say so;
 it does not replace the required GitHub Actions Quality Gate.
 
-There is no Git history here from which to infer commit conventions. When
-version control is initialized, use concise, imperative commit subjects,
+Use concise, imperative commit subjects,
 for example, `Add initial project setup`. Keep each commit focused.
 
 Pull requests must explain the change, its purpose, and validation performed.
