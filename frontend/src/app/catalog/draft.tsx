@@ -1,5 +1,7 @@
 "use client"
 
+import Image from "next/image"
+import { photoUrl } from "../../lib/photo-url"
 import Link from "next/link"
 import { createContext, use, useEffect, useRef, useState, type ReactNode } from "react"
 import { cartAction, type Cart, type CartCommand } from "../cart/actions"
@@ -116,32 +118,38 @@ export function OrderDraft({ storageKey, legacyKey, children, summaryAfterProduc
         if (!pending && !remaining && !unavailable) void run({ action: "submit", revision: cart.revision })
       }}>
         <ul className="divide-y divide-[#cbd0c2]">
-          {items.map(line => <li key={line.variant_id} className="flex flex-wrap items-end gap-3 py-3">
-            <div className="min-w-0 flex-1 basis-48">
-              <p className="font-semibold">{line.product_title} · {line.variant_title}</p>
-              <p>{line.available ? `${rub(line.unit_amount_kopecks)} за коробку` : "Недоступно для заказа"}</p>
-            </div>
-            <label className="w-24">Коробок
-              <input key={cart.revision} type="number" min={1} max={maximumBoxes} step={1} defaultValue={line.quantity} disabled={pending || !line.available}
-                aria-label={`Количество коробок: ${line.product_title} · ${line.variant_title}`}
-                onBlur={event => {
-                  const quantity = event.target.valueAsNumber
-                  if (Number.isInteger(quantity) && quantity >= 1 && quantity <= maximumBoxes && quantity !== line.quantity) {
-                    change(items.map(item => item.variant_id === line.variant_id ? { ...item, quantity } : item))
-                  }
-                  event.target.value = String(line.quantity)
-                }}
-                onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur() } }} />
-            </label>
-            <button type="button" className="secondary" disabled={pending} onClick={() => change(items.filter(item => item.variant_id !== line.variant_id))}
-              aria-label={`Убрать: ${line.product_title} · ${line.variant_title}`}>Убрать</button>
-          </li>)}
+          {items.map(line => {
+            const photo = photoUrl(line.thumbnail)
+            return <li key={line.variant_id} className="flex flex-wrap items-end gap-3 py-3">
+              {photo && <Image src={photo} alt="" width={88} height={88} unoptimized />}
+              <div className="min-w-0 flex-1 basis-48">
+                <p className="font-semibold">{line.product_title} · {line.variant_title}</p>
+                <p>{line.available ? `${rub(line.unit_amount_kopecks)} за коробку` : "Недоступно для заказа"}</p>
+              </div>
+              <label className="w-24">Коробок
+                <input key={cart.revision} type="number" min={1} max={maximumBoxes} step={1} defaultValue={line.quantity} disabled={pending || !line.available}
+                  aria-label={`Количество коробок: ${line.product_title} · ${line.variant_title}`}
+                  onBlur={event => {
+                    const quantity = event.target.valueAsNumber
+                    if (Number.isInteger(quantity) && quantity >= 1 && quantity <= maximumBoxes && quantity !== line.quantity) {
+                      change(items.map(item => item.variant_id === line.variant_id ? { ...item, quantity } : item))
+                    }
+                    event.target.value = String(line.quantity)
+                  }}
+                  onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur() } }} />
+              </label>
+              <button type="button" className="secondary" disabled={pending} onClick={() => change(items.filter(item => item.variant_id !== line.variant_id))}
+                aria-label={`Убрать: ${line.product_title} · ${line.variant_title}`}>Убрать</button>
+            </li>
+          })}
         </ul>
-        <p className="font-semibold">По каталогу {rub(total)}</p>
-        {remaining > 0 && <p role="status">До минимальной суммы заявки осталось {rub(remaining)}.</p>}
-        <p className="text-sm">Чтобы сохранить новое количество, нажмите Enter или перейдите к другому полю.</p>
-        <p className="text-sm">Сервер рассчитает цену при отправке заявки. Менеджер проверит наличие и подтвердит заказ.</p>
-        <button type="submit" className="justify-self-start" disabled={pending || remaining > 0 || unavailable}>{pending ? "Сохраняем…" : "Отправить заявку"}</button>
+        <div className="cart-total grid gap-3">
+          <p className="font-semibold">По каталогу {rub(total)}</p>
+          {remaining > 0 && <p role="status">До минимальной суммы заявки осталось {rub(remaining)}.</p>}
+          <p className="text-sm">Чтобы сохранить новое количество, нажмите Enter или перейдите к другому полю.</p>
+          <p className="text-sm">Сервер рассчитает цену при отправке заявки. Менеджер проверит наличие и подтвердит заказ.</p>
+          <button type="submit" className="justify-self-start" disabled={pending || remaining > 0 || unavailable}>{pending ? "Сохраняем…" : "Отправить заявку"}</button>
+        </div>
       </form>}
     </section>}
     {!summaryAfterProducts && children}

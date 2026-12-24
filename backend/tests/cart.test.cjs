@@ -33,7 +33,7 @@ function fixture() {
     admission: service,
     [Modules.LOCKING]: { execute: async (key, fn) => { locks.push(key); return fn() } },
     [ContainerRegistrationKeys.QUERY]: { graph: async () => ({ data: available ? [{
-      id: 'box', title: 'box', product: { title: 'sponge', status: 'published' },
+      id: 'box', title: 'box', product: { title: 'sponge', status: 'published', thumbnail: 'https://example.test/blue.png' },
       price_set: { prices: [{ amount: 1500, currency_code: 'rub', rules_count: 0 }] },
     }] : [] }) },
   })[key] }
@@ -49,7 +49,7 @@ test('the cart saves current prices per box, isolates buyers and reports stale e
   const start = await read()
   assert.deepEqual(start.items, [])
   const result = await edit({ action: 'edit', revision: start.revision, items: [line(3)] })
-  assert.deepEqual(result.cart.items[0], { ...line(3), product_title: 'sponge', variant_title: 'box', unit_amount_kopecks: 150000, available: true })
+  assert.deepEqual(result.cart.items[0], { ...line(3), product_title: 'sponge', thumbnail: 'https://example.test/blue.png', variant_title: 'box', unit_amount_kopecks: 150000, available: true })
   assert.deepEqual((await read('second')).items, [])
   assert.equal((await edit({ action: 'edit', revision: start.revision, items: [] })).conflict, true)
   assert.equal((await read()).items[0].quantity, 3)
@@ -142,4 +142,22 @@ test('the migration adds nullable storage without changing existing membership r
   assert.equal(statements.length, 1)
   assert.match(statements[0], /add column cart_state jsonb, add column favorite_product_ids jsonb/)
   assert.doesNotMatch(statements[0], /not null/i)
+})
+
+test('favorites filter uses the current member and skips an empty catalog lookup', async () => {
+  const { listCatalog } = require('../src/lib/portal-catalog')
+  const { req } = fixture()
+  const first = req('first')
+  const member = await first.scope.resolve('admission').retrieveCompanyMember('first')
+  member.favorite_product_ids = { product_ids: ['prod_a', 'prod_b'] }
+  const filters = []
+  const resolve = first.scope.resolve
+  first.scope.resolve = key => key === ContainerRegistrationKeys.QUERY ? {
+    graph: async query => { filters.push(query.filters); return { data: [], metadata: { count: 0 } } },
+  } : resolve(key)
+  for (const id of ['second', 'first']) {
+    const result = await listCatalog({ ...req(id), query: { favorites: '1' } })
+    assert.deepEqual(result.products, [])
+  }
+  assert.deepEqual(filters, [{ status: 'published', id: ['prod_a', 'prod_b'] }])
 })

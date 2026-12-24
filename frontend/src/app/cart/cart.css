@@ -1,0 +1,20 @@
+.buyer-cart nav { display: flex; gap: 24px; margin-block: 28px; }
+.buyer-cart nav a { padding-block: 10px; text-decoration: none; }
+.buyer-cart nav [aria-current] { border-bottom: 2px solid currentColor; }
+.buyer-cart #order-draft { border: none; padding: 0; }
+.buyer-cart #order-draft li, .saved-products li, .buyer-cart .cart-total {
+  padding: 20px;
+  border: 1px solid #e5e3ee;
+  border-radius: 16px;
+  margin-bottom: 16px;
+  font-size: 14px;
+}
+.buyer-cart #order-draft li { align-items: center; }
+.buyer-cart img { width: 88px; height: 88px; object-fit: contain; }
+.buyer-cart .cart-total { background: #f5f4f8; align-self: start; }
+.saved-products li, .saved-variant { display: flex; gap: 16px; flex-wrap: wrap; align-items: center; }
+.saved-products li > div { flex: 1 1 360px; }
+.saved-variant { margin-top: 12px; }
+@media (min-width: 1080px) {
+  .buyer-cart #order-draft form { grid-template-columns: minmax(0, 1fr) 300px; }
+}

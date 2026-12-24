@@ -1,3 +1,4 @@
+import { photoUrl } from "../../lib/photo-url"
 import Image from "next/image"
 import Link from "next/link"
 import { redirect } from "next/navigation"
@@ -14,17 +15,6 @@ type Product = {
   description: string | null
   thumbnail: string | null
   variants: { id: string; title: string; sku: string | null; unit_amount_kopecks: number | null }[]
-}
-
-function photoUrl(thumbnail: string | null) {
-  if (!thumbnail) return null
-  try {
-    const url = new URL(thumbnail)
-    if (["https:", "http:"].includes(url.protocol) && !url.username && !url.password) return url.href
-  } catch {
-    return null
-  }
-  return null
 }
 
 type CatalogPage = { products: Product[]; count: number }
