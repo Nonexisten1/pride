@@ -488,3 +488,28 @@ test('chat refreshes once per revision, resumes visible reading and stops after 
     assert.ok(socket.closed)
   } finally { Object.assign(globalThis, original) }
 })
+
+test("buyer chat groups Moscow days and preserves file and order links", async () => {
+  const file = { filename: "счёт.pdf", size: 2048, content_type: "application/pdf" }
+  api.mockResolvedValue({ messages: [
+    { id: "last", sender_type: "customer", text: "Ответ", created_at: "2026-12-10T21:03:00Z", attachments: [file, file] },
+    { id: "event", sender_type: "system", text: "Создан заказ", order_id: "por_abc", created_at: "2026-12-10T21:01:00Z" },
+    { id: "first", sender_type: "manager", text: "Ваш счёт", created_at: "2026-12-10T20:59:00Z", attachment: file, unread: true },
+  ], has_more: true })
+  const { default: ChatPage } = await import("../src/app/chat/page")
+  const page = await ChatPage({ searchParams: Promise.resolve({}) })
+  assert.equal(page.props.className, "buyer-messages")
+  const thread = page.props.children
+  const markup = renderToStaticMarkup(await thread.type(thread.props))
+  assert.equal(markup.match(/class="message-day"/g)?.length, 2)
+  assert.match(markup, /11 декабря 2026/)
+  assert.match(markup, /23:59/)
+  assert.match(markup, /data-unread="first"/)
+  assert.match(markup, /data-sender="system"/)
+  assert.match(markup, /PDF · 2 КиБ/)
+  assert.match(markup, /message_id=last&amp;index=1/)
+  assert.match(markup, /\/chat\?order_id=por_abc/)
+  const filtered = renderToStaticMarkup(await ChatThread({ query: { order_id: "por_abc", page: "2" } }))
+  assert.match(filtered, /Вся переписка компании/)
+  assert.match(filtered, /\/chat\?order_id=por_abc&amp;page=3/)
+})
