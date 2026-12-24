@@ -82,6 +82,29 @@ test('transactional invitations survive restart, revalidate access and avoid con
   await recoverInterruptedInvitations(db)
   assert.equal((await db('portal_invitation_outbox').where({id:interrupted.id}).first()).status,'unknown')
   assert.equal(await deliverNextInvitation(db,env,send),false)
+
+  await t.test('a fresh worker never replays sent or blocked invitations after an allowlist change', async t => {
+    const restricted = {
+      ...env, EMAIL_DELIVERY_MODE: 'allowlist', EMAIL_ALLOWED_RECIPIENTS: 'other@example.test',
+      SMTP_HOST: '127.0.0.1', SMTP_PORT: '1', PASSWORD_RESET_ORIGIN: 'http://127.0.0.1:3000',
+    }
+    const blocked = await enqueue('manager')
+    assert.equal(await deliverNextInvitation(db, restricted), true)
+    const attempt = await db('portal_invitation_outbox as o')
+      .join('portal_invitation_attempt as a', 'a.delivery_id', 'o.id')
+      .where('o.invitation_id', blocked.id).select('o.status', 'a.reason')
+    assert.deepEqual(attempt, [{ status: 'cancelled', reason: 'not_allowed' }])
+
+    const worker = require('knex')({ client: 'pg', connection, searchPath: [schema] })
+    t.after(() => worker.destroy())
+    const allowed = { ...restricted, EMAIL_ALLOWED_RECIPIENTS: email }
+    const before = sent.length
+    assert.equal(await deliverNextInvitation(worker, allowed, send), false)
+    const fresh = await enqueue('manager')
+    assert.equal(await deliverNextInvitation(worker, allowed, send), true)
+    assert.equal(await deliverNextInvitation(worker, allowed, send), false)
+    assert.deepEqual(sent.slice(before).map(mail => mail.token), [fresh.token])
+  })
 })
 
 test('legacy and disabled authors fall back to subscribed active buyers of the order company', async t => {
