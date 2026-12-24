@@ -10,7 +10,7 @@ export function BuyerLayout({ children }: { children: ReactNode }) {
     <PrideHeader externalContacts>
       <div className="pride-nav-account-links">
         <Link className="pride-nav-glass" href="/products" prefetch={false}>Открыть каталог</Link>
-        <form action={logout.bind(null, "customer")}><button className="pride-nav-glass">Выйти</button></form>
+        <form action={logout.bind(null, "customer")}><button type="submit" className="pride-nav-glass">Выйти</button></form>
       </div>
     </PrideHeader>
     <div className="pride-wrap buyer-workspace">
