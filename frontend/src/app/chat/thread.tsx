@@ -46,7 +46,7 @@ export async function ChatThread({ query, company }: { query: ChatQuery; company
     </div>
     <h1 className="mt-4">{order ? "Переписка по заявке" : "Переписка компании"}</h1>
     <section className="panel mb-5" aria-label="История переписки">
-      <LiveChat company={company} />
+      {company && <LiveChat company={company} />}
       <Receipts company={company} revision={feed?.messages.filter(m => m.unread).map(m => m.id).join(",") ?? ""} />
       {!feed ? <p role="status">Переписка временно недоступна.</p> : !feed.messages.length ? <p>На этой странице сообщений нет.</p> : <ol className="divide-y divide-[#cbd0c2]">
         {feed.messages.slice().reverse().map(message => <li data-unread={message.unread ? message.id : undefined} key={message.id} className="py-4">

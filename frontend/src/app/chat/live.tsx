@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 
-export function LiveChat({ company, badge = false }: { company?: string; badge?: boolean }) {
+export function LiveChat({ company, badge = false, refresh = !badge }: { company?: string; badge?: boolean; refresh?: boolean }) {
   const router = useRouter()
   const [unread, setUnread] = useState(0)
   useEffect(() => {
@@ -21,7 +21,7 @@ export function LiveChat({ company, badge = false }: { company?: string; badge?:
         if (!active) return
         delay = 1000
         setUnread(JSON.parse(data).unread)
-        if (!badge && previous !== data && document.visibilityState === "visible") router.refresh()
+        if (refresh && previous !== data && document.visibilityState === "visible") router.refresh()
         previous = data
       }
       socket.onclose = ({ code }) => {
@@ -33,7 +33,7 @@ export function LiveChat({ company, badge = false }: { company?: string; badge?:
     }
     function resume() {
       if (document.visibilityState !== "visible") return
-      if (!badge) router.refresh()
+      if (refresh) router.refresh()
       if (socket.readyState === WebSocket.CLOSED) {
         clearTimeout(retry)
         connect()
@@ -47,7 +47,7 @@ export function LiveChat({ company, badge = false }: { company?: string; badge?:
       clearTimeout(retry)
       document.removeEventListener("visibilitychange", resume)
     }
-  }, [company, badge, router])
+  }, [company, refresh, router])
   return badge && unread > 0 ? <span className="ml-2 rounded-full bg-green-900 px-2 py-1 text-xs text-white"
     aria-label={`Непрочитанных сообщений: ${unread}`}>{unread}</span> : null
 }
