@@ -65,6 +65,18 @@ export async function customerAccount(req: MedusaRequest) {
   return { company, email: member.email, memberId: member.id }
 }
 
+type BuyerContact = { full_name: string; phone: string; position: string }
+
+export async function buyerContact(scope: MedusaContainer, company: BuyerContact & { id: string; email: string }, email: string) {
+  const row = await portalDb(scope)("portal_application").select("reviewed").where({
+    company_id: company.id, email, status: "approved",
+  }).first()
+  const contact: BuyerContact | null = row?.reviewed ?? (email === company.email ? company : null)
+  if (!contact) return null
+  const { full_name, phone, position } = contact
+  return { full_name, phone, position }
+}
+
 export async function customerCompany(req: MedusaRequest) {
   return (await customerAccount(req)).company
 }
@@ -164,10 +176,7 @@ async function activateMember(
   let customerId: string | undefined
   try {
     check()
-    const reviewed = await portalDb(req.scope)("portal_application").select("reviewed").where({
-      company_id: company.id, email: member.email, status: "approved",
-    }).first()
-    const contact = reviewed?.reviewed ?? (member.email === company.email ? company : null)
+    const contact = await buyerContact(req.scope, company, member.email)
     const { result } = await createCustomerAccountWorkflow(req.scope).run({ input: {
       authIdentityId: authId,
       customerData: { email: member.email, company_name: company.company_name,

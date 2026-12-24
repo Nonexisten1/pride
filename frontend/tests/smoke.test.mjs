@@ -169,7 +169,7 @@ test("approved buyer can open the storefront, cart, company history and chat", {
   const landing = await expectPage("/", "Личный кабинет", cookie)
   assert.match(landing.text, /class="pride-account[^"]*" href="\/account"/)
   assert.ok(landing.text.includes('href="/cart"'))
-  const profile = await expectPage("/account", "Кабинет компании", cookie)
+  const profile = await expectPage("/account", "Основная информация", cookie)
   assert.ok(profile.text.includes(buyer.email) && profile.text.includes("Последние заявки"))
   for (const link of ["/products", "/cart", "/cart?tab=history", "/chat"]) {
     assert.ok(profile.text.includes(`href="${link}"`), link)

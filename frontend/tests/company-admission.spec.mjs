@@ -65,7 +65,7 @@ async function activateAndSignIn(page, link, email, company, checkFavorites = fa
   await page.getByLabel("Новый пароль").fill(password)
   await page.getByLabel("Повторите пароль").fill(password)
   await page.getByRole("button", { name: "Установить пароль и войти" }).click()
-  const heading = page.getByRole("heading", { name: company, exact: true })
+  const heading = page.getByRole("region", { name: "Основная информация" }).getByText(company, { exact: true })
   await expect(heading).toBeVisible()
   if (checkFavorites) {
     await expect.poll(() => guestFavorites(page)).toEqual([])
@@ -162,7 +162,7 @@ test("company admission keeps the second buyer active after revoking the first",
       await firstBuyer.reload()
       await expect(firstBuyer).toHaveURL(/\/login$/)
       await secondBuyer.reload()
-      await expect(secondBuyer.getByRole("heading", { name: company, exact: true })).toBeVisible()
+      await expect(secondBuyer.getByRole("region", { name: "Основная информация" }).getByText(company, { exact: true })).toBeVisible()
     })
   } finally {
     await Promise.all([manager.close(), secondBuyer.close()])

@@ -151,7 +151,7 @@ test("the public header routes visitors, buyers, managers and administrators by 
 
 test("buyer pages share the cabinet navigation and identify the current section", async () => {
   cookies.set("pride_customer", "buyer")
-  respond("/portal/me", profile)
+  respond("/portal/me?contact=1", profile)
   respond("/portal/orders?limit=5", { orders: [] })
   respond("/portal/orders?limit=30&offset=0", { orders: [], count: 0 })
   const layouts = [
@@ -182,7 +182,7 @@ test("buyer pages share the cabinet navigation and identify the current section"
 test("the account and order history show the buyer's orders and keep profile navigation on temporary failure", async () => {
   await assert.rejects(Account, /redirect \/login/)
   cookies.set("pride_customer", "buyer")
-  respond("/portal/me", profile)
+  respond("/portal/me?contact=1", profile)
   respond("/portal/orders?limit=5", { orders: [order] })
   const account = renderToStaticMarkup(await Account())
   assert.match(account, /buyer@example\.test/)
@@ -202,8 +202,23 @@ test("the account and order history show the buyer's orders and keep profile nav
   respond("/portal/orders?limit=5", {}, 400)
   await assert.rejects(Account, /Portal returned 400/)
   respond("/portal/orders?limit=5", { orders: [] })
-  respond("/portal/me", {}, 401)
+  respond("/portal/me?contact=1", {}, 401)
   await assert.rejects(Account, /redirect \/login/)
+})
+
+test("buyer contact is personal, and company details come from the approved company", async () => {
+  cookies.set("pride_customer", "buyer")
+  respond("/portal/orders?limit=5", { orders: [] })
+  const shared = { ...company, inn: "1234567890", full_name: "Другой закупщик", phone: "1111111" }
+  const contact = { full_name: "Тестовый покупатель", phone: "7654321", position: "Закупщик" }
+  respond("/portal/me?contact=1", { ...profile, company: shared, contact })
+  const html = renderToStaticMarkup(await Account())
+  for (const value of [...Object.values(contact), profile.email, shared.inn, shared.company_location]) assert.ok(html.includes(value))
+  assert.doesNotMatch(html, /Другой закупщик|1111111/)
+  respond("/portal/me?contact=1", { ...profile, company: shared })
+  const older = renderToStaticMarkup(await Account())
+  assert.match(older, /Не указано/)
+  assert.doesNotMatch(older, /Другой закупщик|1111111/)
 })
 
 const openLegacyCatalog = async (page = "1") => Catalog({ searchParams: Promise.resolve({ page }) })
