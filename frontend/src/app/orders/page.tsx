@@ -1,4 +1,3 @@
-import Link from "next/link"
 import { redirect } from "next/navigation"
 import { portal, PortalError, session } from "../../lib/portal"
 import type { Order } from "../../lib/orders"
@@ -17,12 +16,7 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
     throw error
   }
   return <>
-    <div className="flex flex-wrap gap-5">
-      <Link href="/account" prefetch={false}>Кабинет компании</Link>
-      <Link href="/products" prefetch={false}>Каталог товаров</Link>
-      <Link href="/cart" prefetch={false}>Корзина</Link>
-    </div>
-    <h1 className="mt-4">Заявки компании</h1>
+    <h1>Заявки компании</h1>
     {!data.orders.length && <p>{offset ? "На этой странице заявок нет." : "У компании пока нет заявок."}</p>}
     {data.orders.length > 0 && <OrderList orders={data.orders} />}
     <Pagination path="/orders" offset={offset} count={data.count} label="Страницы заявок" />

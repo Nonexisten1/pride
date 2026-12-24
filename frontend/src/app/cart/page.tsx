@@ -37,11 +37,7 @@ export default async function Cart({ searchParams }: { searchParams: Promise<Sea
     throw error
   }
   return <>
-    <div className="flex flex-wrap gap-5">
-      <Link href="/account" prefetch={false}>Кабинет компании</Link>
-      <Link href="/products" prefetch={false}>Каталог товаров</Link>
-    </div>
-    <h1 className="mt-4">Корзина</h1>
+    <h1>Корзина</h1>
     <nav aria-label="Разделы корзины" className="mb-6 flex flex-wrap gap-x-6 border-b border-[#cbd0c2]">
       <Link href="/cart" prefetch={false} aria-current={history ? undefined : "page"}
         className="border-b-2 border-transparent py-2 no-underline aria-[current=page]:border-[#153d2d] aria-[current=page]:font-semibold">Корзина</Link>

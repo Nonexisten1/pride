@@ -47,12 +47,12 @@ test("buyers approve an addition and see a minimum-value order move from submiss
       await otherDevice.close()
     }
 
-    await buyer.getByRole("link", { name: "Кабинет компании", exact: true }).click()
+    await buyer.getByRole("link", { name: "Личная информация", exact: true }).click()
     await buyer.getByRole("button", { name: "Выйти" }).click()
     await signIn(buyer, "/login", secondBuyer.email, secondBuyer.password)
     await buyer.getByRole("link", { name: "Корзина", exact: true }).click()
     await expect(draft.getByText("Добавьте нужные варианты из каталога.")).toBeVisible()
-    await buyer.getByRole("link", { name: "Кабинет компании", exact: true }).click()
+    await buyer.getByRole("link", { name: "Личная информация", exact: true }).click()
     await buyer.getByRole("button", { name: "Выйти" }).click()
     await signIn(buyer, "/login", approvedBuyer.email, approvedBuyer.password)
     await buyer.getByRole("link", { name: "Корзина", exact: true }).click()
@@ -162,4 +162,28 @@ test("email preferences are personal and do not filter company chat", async ({ p
     await colleague.close()
     await staff.close()
   }
+})
+
+test("buyer navigation keeps the active section across browser history and signs out", async ({ page }) => {
+  const { approvedBuyer } = readBrowserFixtures()
+  await signIn(page, "/login", approvedBuyer.email, approvedBuyer.password)
+  const menu = page.getByRole("navigation", { name: "Разделы кабинета компании" })
+  const active = menu.locator('[aria-current="page"]')
+  await expect(active).toHaveText("Личная информация")
+  for (const width of [1728, 1280]) {
+    await page.setViewportSize({ width, height: 900 })
+    const sidebar = await menu.boundingBox()
+    const heading = await page.getByRole("heading", { level: 1 }).boundingBox()
+    expect(sidebar.x + sidebar.width).toBeLessThan(heading.x)
+  }
+  await menu.getByRole("link", { name: "Мои заказы" }).press("Enter")
+  await expect(active).toHaveText("Мои заказы")
+  await page.goBack()
+  await expect(active).toHaveText("Личная информация")
+  await page.goForward()
+  await expect(active).toHaveText("Мои заказы")
+  await page.getByRole("button", { name: "Выйти" }).click()
+  await expect(page).toHaveURL(/\/login$/)
+  await page.goto("/orders")
+  await expect(page).toHaveURL(/\/login$/)
 })

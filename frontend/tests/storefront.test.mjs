@@ -5,6 +5,7 @@ import { act, createElement } from "react"
 import { createRoot } from "react-dom/client"
 import { renderToStaticMarkup } from "react-dom/server"
 
+let pathname = "/account"
 const cookies = new Map()
 const responses = new Map()
 const requests = []
@@ -19,6 +20,7 @@ mock.module("next/headers", () => ({
   cookies: async () => ({ get: name => cookies.has(name) ? { value: cookies.get(name) } : undefined }),
 }))
 mock.module("next/navigation", () => ({
+  usePathname: () => pathname,
   useRouter: () => ({ refresh: () => {} }),
   redirect: path => { throw new Error(`redirect ${path}`) },
   notFound: () => { throw new Error("not found") },
@@ -147,6 +149,36 @@ test("the public header routes visitors, buyers, managers and administrators by 
   await assert.rejects(() => renderSite(home), /Portal returned 400/)
 })
 
+test("buyer pages share the cabinet navigation and identify the current section", async () => {
+  cookies.set("pride_customer", "buyer")
+  respond("/portal/me", profile)
+  respond("/portal/orders?limit=5", { orders: [] })
+  respond("/portal/orders?limit=30&offset=0", { orders: [], count: 0 })
+  const layouts = [
+    ["/account", await import("../src/app/account/layout"), await Account()],
+    ["/orders", await import("../src/app/orders/layout"), await Orders({ searchParams: Promise.resolve({}) })],
+    ["/cart", await import("../src/app/cart/layout")],
+    ["/chat", await import("../src/app/chat/layout")],
+    ["/documents", await import("../src/app/documents/layout")],
+    ["/orders/por_a", await import("../src/app/orders/layout")],
+    ["/account/password", await import("../src/app/account/layout")],
+    ["/account/notifications", await import("../src/app/account/layout")],
+  ]
+  for (const [path, layout, content] of layouts) {
+    pathname = path
+    const active = path === "/orders/por_a" ? "/orders" : path
+    document.body.innerHTML = renderToStaticMarkup(createElement(layout.default, null, content))
+    const menu = document.querySelector('nav[aria-label="Разделы кабинета компании"]')
+    assert.ok(menu, active)
+    assert.deepEqual([...menu.querySelectorAll('a[aria-current="page"]')].map(a => a.getAttribute("href")), [active])
+    for (const href of ["/account", "/orders", "/cart", "/chat", "/documents", "/account/notifications", "/account/password", "/products"]) {
+      assert.ok(document.querySelector(`a[href="${href}"]`), href)
+    }
+    assert.match(document.querySelector("header").textContent, /Выйти/)
+    assert.match(document.querySelector("footer").textContent, /Все права защищены/)
+  }
+})
+
 test("the account and order history show the buyer's orders and keep profile navigation on temporary failure", async () => {
   await assert.rejects(Account, /redirect \/login/)
   cookies.set("pride_customer", "buyer")
@@ -155,17 +187,12 @@ test("the account and order history show the buyer's orders and keep profile nav
   const account = renderToStaticMarkup(await Account())
   assert.match(account, /buyer@example\.test/)
   assert.match(account, /href="\/orders\/o1".*Ожидает решения по предложению/)
-  assert.match(account, /href="\/chat"/)
-  assert.match(account, /href="\/products"/)
-  assert.match(account, /href="\/cart"/)
   assert.match(account, /href="\/cart\?tab=history"/)
 
   respond("/portal/orders?limit=30&offset=0", { orders: [{ ...order, proposal: null }], count: 1 })
   const history = renderToStaticMarkup(await Orders({ searchParams: Promise.resolve({}) }))
   assert.match(history, /href="\/orders\/o1"/)
   assert.doesNotMatch(history, /Ожидает решения/)
-  assert.match(history, /href="\/products"/)
-  assert.match(history, /href="\/cart"/)
   assert.match(renderToStaticMarkup(await Layout({ children: "Кабинет" })), /href="\/account"/)
 
   respond("/portal/orders?limit=5", { orders: [] })
