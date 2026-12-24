@@ -49,7 +49,7 @@ export function ChatComposer({ company, order, recipients = [] }: { company?: st
   return <form action={submit} className="panel grid gap-4" aria-busy={pending}>
     <h2>Новое сообщение</h2>
     <label>Сообщение
-      <textarea rows={4} maxLength={2000} value={text} disabled={pending} onChange={event => {
+      <textarea rows={company ? 4 : 2} maxLength={2000} value={text} disabled={pending} onChange={event => {
         setText(event.target.value)
         requestId.current = undefined
       }} />
@@ -73,7 +73,7 @@ export function ChatComposer({ company, order, recipients = [] }: { company?: st
       {copy && <Recipients recipients={recipients} />}
     </fieldset>}
     <Feedback {...result} />
-    <button className="justify-self-start" disabled={pending || (!text.trim() && !files.length)}>
+    <button type="submit" className="justify-self-start" disabled={pending || (!text.trim() && !files.length)}>
       {pending ? "Отправляем…" : "Отправить"}
     </button>
   </form>

@@ -1,7 +1,9 @@
 import { ChatThread } from "./thread"
 import type { ChatQuery } from "./thread"
 
+import "./buyer-messages.css"
+
 export default async function BuyerChat({ searchParams }: { searchParams: Promise<ChatQuery> }) {
-  return <ChatThread query={await searchParams} />
+  return <div className="buyer-messages"><ChatThread query={await searchParams} /></div>
 }
 
