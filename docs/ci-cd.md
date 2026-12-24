@@ -17,16 +17,16 @@ CodeQL, SCA, Trivy и Clair блокируют выпуск при High или C
 
 ## Подключение сканеров
 
-Оба distroless-образа временно получают пакет `libc6` из Debian Security:
-сборка требует версию не ниже `2.41-12+deb13u6` (исправление
-`CVE-2026-136270`). В образ копируются файлы пакета и его метаданные,
-но не `apt`. Когда distroless выпустит образ с исправлением, обновите
-базовый digest и уберите этап `libc-security` из обоих Dockerfile.
+Оба приложения собираются на Node.js 24 для Alpine Linux. В конечный образ
+из `scratch` попадают Node.js, приложение и минимальный набор пакетов Alpine
+с базой APK. Оболочки и менеджера пакетов в нём нет. Сборка и запуск используют
+musl, чтобы нативные модули, включая Sharp, совпадали с системной библиотекой.
+Процесс работает под UID 65532, домашний каталог — `/home/nonroot`.
 
-Временные исключения Trivy для `CVE-2026-107494` и `CVE-2026-124709`
-удалены: оба distroless-образа содержат `libssl3t64` версии
-`3.5.10-1~deb13u1` с исправлением из [DSA-6682-1](https://www.debian.org/security/2026/dsa-6682).
-Trivy блокирует находки уровня `HIGH` и `CRITICAL` без этих исключений.
+При обновлении Node.js меняйте версию и digest в обеих сборках. Проверяйте
+миграцию на пустой БД, запуск Medusa, обработку изображения и E2E. В Linux
+для проверки правил сканирования запустите `python3 -B .github/ci/test_image_scan.py`
+из корня проекта с установленными Bash и jq. Тесты не обращаются к реестру.
 
 CodeQL использует встроенный токен GitHub Actions с правом `security-events: write` только в задаче SAST. Анализ выполняется и для PR из форков. Результаты доступны в **Security → Code scanning**. Для этого workflow используется расширенная конфигурация CodeQL. Если включена настройка **Default setup**, переключите её на **Advanced**. Для ветки `main` правило **Require code scanning results** требует CodeQL с порогом **High or higher** для security alerts и **None** для остальных alerts. [Настройка CodeQL](https://docs.github.com/en/code-security/how-tos/find-and-fix-code-vulnerabilities/configure-code-scanning/configuring-advanced-setup-for-code-scanning) · [Правило слияния](https://docs.github.com/en/code-security/how-tos/find-and-fix-code-vulnerabilities/manage-your-configuration/set-merge-protection)
 
@@ -39,7 +39,7 @@ CodeQL использует встроенный токен GitHub Actions с п
 
 Для SonarQube Cloud Pride используются `https://sonarcloud.io`, проект `Nonexisten1_pride` и организация `nonexisten1`. Переключите **Automatic Analysis** в **Off** в настройках **Analysis Method** проекта, чтобы анализ выполнялся из GitHub Actions. [Инструкция SonarQube Cloud](https://docs.sonarsource.com/sonarqube-cloud/getting-started/github)
 
-Clair запускается на runner с отдельным PostgreSQL и временным реестром. Он проверяет пакеты Debian. Обновление OSV в Clair 4.9.0 падает на текущих данных, поэтому проверка npm-пакетов проходит через Trivy и Bun audit. [Ошибка Claircore](https://github.com/quay/claircore/issues/2017)
+Clair запускается на runner с отдельным PostgreSQL и временным реестром. Для обнаруженной версии Alpine нужны обе базы SecDB: `main` и `community`. CI проверяет digest, версию ОС и наличие musl в отчёте Clair, а также распознавание Alpine и пакетов Node.js в Trivy. Обновление OSV в Clair 4.9.0 падает на текущих данных, поэтому проверка npm-пакетов проходит через Trivy и Bun audit. [Ошибка Claircore](https://github.com/quay/claircore/issues/2017)
 
 До первого запуска внутреннего PR создайте окружение `ci-scanners-pr` с подтверждением от ревьюера и доступом для `refs/pull/*/merge`. Добавьте те же переменные SonarQube и отдельный секрет `SONAR_TOKEN` с правом анализа проекта. Убедитесь, что редакция SonarQube поддерживает анализ PR. Workflow требует эту конфигурацию при каждом доверенном PR. [SonarQube и GitHub Actions](https://docs.sonarsource.com/sonarqube-server/2025.4/devops-platform-integration/github-integration/adding-analysis-to-github-actions-workflow)
 
