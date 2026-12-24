@@ -4,7 +4,7 @@ import { orderDraftKey } from "../../lib/order-draft-key"
 import { minimumOrderKopecks, rub, type OrderLine } from "../../lib/orders"
 import { portal, PortalError, session, type CustomerAccount } from "../../lib/portal"
 
-export type Cart = { revision: string; items: (OrderLine & { available: boolean })[] }
+export type Cart = { revision: string; items: (OrderLine & { available: boolean; thumbnail?: string | null })[] }
 type Position = Pick<OrderLine, "variant_id" | "quantity">
 export type CartCommand = { action: "edit"; revision: string; items: Position[] } |
   { action: "import"; draft_id: string; items: Position[] } | { action: "submit"; revision: string }

@@ -1,6 +1,7 @@
 import type { MedusaRequest } from "@medusajs/framework/http"
 import { ContainerRegistrationKeys } from "@medusajs/framework/utils"
 import { z } from "@medusajs/framework/zod"
+import { readFavorites } from "./favorites"
 import { parse } from "./admission"
 
 const pagination = z.object({
@@ -44,13 +45,15 @@ type CatalogProduct = {
 }
 
 export async function listCatalog(req: MedusaRequest) {
-  const { limit, offset, handle } = parse(pagination, req.query)
+  const { limit, offset, handle, favorites } = parse(pagination.extend({ favorites: z.literal("1").optional() }), req.query)
+  const ids = favorites ? (await readFavorites(req)).product_ids : undefined
+  if (ids?.length === 0) return { products: [], currency_code: "rub", count: 0, limit, offset }
   const query = req.scope.resolve(ContainerRegistrationKeys.QUERY)
   const { data, metadata } = await query.graph({
     entity: "product",
     fields: ["id", "title", "handle", "description", "thumbnail", "variants.id", "variants.title", "variants.sku",
       ...variantPriceFields.map(field => `variants.${field}` as const)],
-    filters: { status: "published", ...(handle ? { handle } : {}) },
+    filters: { status: "published", ...(ids ? { id: ids } : {}), ...(handle ? { handle } : {}) },
     pagination: { skip: offset, take: limit, order: { id: "DESC" } },
   })
   const products = (data as unknown as CatalogProduct[]).map(({ variants, ...product }) => ({

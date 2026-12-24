@@ -305,6 +305,23 @@ test("the cart verifies membership before displaying a draft or redirecting old 
   assert.deepEqual(requests.map(([path]) => path), ["/portal/me", "/portal/me", "/portal/me"])
 })
 
+test("the buyer favorites tab lists only saved products and offers explicit variants", async () => {
+  const { default: Cart } = await import("../src/app/cart/page")
+  cookies.set("pride_customer", "buyer")
+  respond("/portal/me", profile)
+  respond("/portal/catalog?favorites=1&limit=30&offset=0", { count: 1, products: [{
+    id: "prod_a", title: "Губка", thumbnail: "https://example.test/photo.png", handle: "blue",
+    variants: ["Синяя", "Красная"].map((title, i) => ({ id: `v${i}`, title, unit_amount_kopecks: 7000 })),
+  }] })
+  const content = await Cart({ searchParams: Promise.resolve({ tab: "favorites" }) })
+  document.body.innerHTML = renderToStaticMarkup(content)
+  assert.equal(document.querySelector('[aria-current="page"]').textContent, "Избранное")
+  assert.match(document.body.textContent, /Синяя/)
+  assert.match(document.body.textContent, /Красная/)
+  assert.equal(document.querySelectorAll('button[aria-label^="В корзину:"]').length, 2)
+  assert.ok(requests.some(([path, token]) => path.includes("favorites=1") && token === "Bearer buyer"))
+})
+
 test("old history links redirect to the same orders page and never trust raw query values", async () => {
   const { default: Cart } = await import("../src/app/cart/page")
   cookies.set("pride_customer", "buyer")

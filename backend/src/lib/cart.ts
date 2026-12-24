@@ -24,7 +24,8 @@ async function view(req: MedusaRequest, { revision, items }: CartState) {
   return { revision, items: items.map(item => {
     const variant = variants.get(item.variant_id)
     const price = variant?.product?.status === "published" ? baseRubKopecks(variant) : null
-    return { ...item, product_title: variant?.product?.title ?? "Недоступный товар",
+    return { ...item, thumbnail: price === null ? null : variant?.product?.thumbnail,
+      product_title: variant?.product?.title ?? "Недоступный товар",
       variant_title: variant?.title ?? item.variant_id, unit_amount_kopecks: price ?? 0, available: price !== null }
   }) }
 }

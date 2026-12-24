@@ -29,7 +29,7 @@ type Proposal = {
 type CatalogVariant = Parameters<typeof baseRubKopecks>[0] & {
   id: string
   title: string
-  product?: { title: string; status: string }
+  product?: { title: string; status: string; thumbnail: string | null }
 }
 const notFound = () => new MedusaError(MedusaError.Types.NOT_FOUND, "Order request not found")
 const conflict = (message: string) => new MedusaError(MedusaError.Types.CONFLICT, message)
@@ -80,7 +80,7 @@ export async function orderVariants(req: MedusaRequest, items: Position[]) {
   const query = req.scope.resolve(ContainerRegistrationKeys.QUERY)
   const { data } = await query.graph({
     entity: "product_variant",
-    fields: ["id", "title", "product.title", "product.status", ...variantPriceFields],
+    fields: ["id", "title", "product.title", "product.status", "product.thumbnail", ...variantPriceFields],
     filters: { id: items.map(item => item.variant_id) },
   })
   return new Map((data as unknown as CatalogVariant[]).map(variant => [variant.id, variant]))
