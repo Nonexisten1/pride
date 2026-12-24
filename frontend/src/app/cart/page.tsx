@@ -1,13 +1,8 @@
-import Link from "next/link"
 import { redirect } from "next/navigation"
 import { orderDraftKeys } from "../../lib/order-draft-key"
-import type { Order } from "../../lib/orders"
 import { portal, PortalError, session, type CustomerAccount } from "../../lib/portal"
 import { OrderDraft } from "../catalog/draft"
-import { OrderList } from "../orders/order-list"
-import { limit, pageOffset, Pagination } from "../pagination"
-
-const historyPath = "/cart?tab=history"
+import { limit, pageOffset } from "../pagination"
 
 type Search = { tab?: string | string[]; page?: string | string[] }
 
@@ -15,35 +10,20 @@ export default async function Cart({ searchParams }: { searchParams: Promise<Sea
   const token = await session("customer")
   if (!token) redirect("/login")
   const { tab, page } = await searchParams
-  const history = tab === "history"
-  const offset = pageOffset(page)
-  let content
+  let account: CustomerAccount
   try {
-    const account = await portal<CustomerAccount>("/portal/me", { token })
-    if (history) {
-      const { orders, count } = await portal<{ orders: Order[]; count: number }>(`/portal/orders?limit=${limit}&offset=${offset}`, { token })
-      content = <>
-        <h2>Заявки компании</h2>
-        {orders.length ? <OrderList orders={orders} />
-          : <p>{offset ? "На этой странице заявок нет." : "У компании пока нет заявок."}</p>}
-        <Pagination path={historyPath} count={count} offset={offset} label="Страницы заявок" />
-      </>
-    } else {
-      const draftKeys = orderDraftKeys(account.member_id, token)
-      content = <OrderDraft key={draftKeys.storageKey} {...draftKeys}>{null}</OrderDraft>
-    }
+    account = await portal<CustomerAccount>("/portal/me", { token })
   } catch (error) {
     if (error instanceof PortalError && [401, 403].includes(error.status)) redirect("/login")
     throw error
   }
+  if (tab === "history") {
+    const offset = pageOffset(page)
+    redirect(offset ? `/orders?page=${offset / limit + 1}` : "/orders")
+  }
+  const draftKeys = orderDraftKeys(account.member_id, token)
   return <>
     <h1>Корзина</h1>
-    <nav aria-label="Разделы корзины" className="mb-6 flex flex-wrap gap-x-6 border-b border-[#cbd0c2]">
-      <Link href="/cart" prefetch={false} aria-current={history ? undefined : "page"}
-        className="border-b-2 border-transparent py-2 no-underline aria-[current=page]:border-[#153d2d] aria-[current=page]:font-semibold">Корзина</Link>
-      <Link href={historyPath} prefetch={false} aria-current={history ? "page" : undefined}
-        className="border-b-2 border-transparent py-2 no-underline aria-[current=page]:border-[#153d2d] aria-[current=page]:font-semibold">История заказов</Link>
-    </nav>
-    {content}
+    <OrderDraft key={draftKeys.storageKey} {...draftKeys}>{null}</OrderDraft>
   </>
 }

@@ -16,7 +16,7 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
     throw error
   }
   return <>
-    <h1>Заявки компании</h1>
+    <h1>Мои заказы</h1>
     {!data.orders.length && <p>{offset ? "На этой странице заявок нет." : "У компании пока нет заявок."}</p>}
     {data.orders.length > 0 && <OrderList orders={data.orders} />}
     <Pagination path="/orders" offset={offset} count={data.count} label="Страницы заявок" />

@@ -28,7 +28,7 @@ export default async function Account() {
   return <>
     <p className="mb-2 font-semibold">Кабинет компании</p>
     <h1>{company.company_name}</h1>
-    <Link className="mb-6 inline-block" href="/cart?tab=history" prefetch={false}>История заказов</Link>
+    <Link className="mb-6 inline-block" href="/orders" prefetch={false}>Все заказы</Link>
     <section className="panel mb-8" aria-labelledby="account-details">
       <h2 id="account-details">Данные аккаунта</h2>
       <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
