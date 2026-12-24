@@ -12,7 +12,7 @@ export default async function Account() {
   let orders: Order[] | null
   try {
     const [profile, recent] = await Promise.all([
-      portal<CustomerAccount>("/portal/me", { token }),
+      portal<CustomerAccount>("/portal/me?contact=1", { token }),
       portal<{ orders: Order[] }>("/portal/orders?limit=5", { token }).catch(error => {
         if (portalUnavailable(error)) return null
         throw error
@@ -24,19 +24,28 @@ export default async function Account() {
     if (error instanceof PortalError && [401, 403].includes(error.status)) redirect("/login")
     throw error
   }
-  const { company, email } = account
+  const { company, email, contact } = account
   return <>
-    <p className="mb-2 font-semibold">Кабинет компании</p>
-    <h1>{company.company_name}</h1>
+    <h1>{contact?.full_name || "Личная информация"}</h1>
+    <div className="buyer-profile">
+      <section aria-labelledby="account-company">
+        <h2 id="account-company">Основная информация</h2>
+        <dl>
+          <div><dt>Наименование компании</dt><dd>{company.company_name}</dd></div>
+          <div><dt>Город или регион</dt><dd>{company.company_location || "Не указано"}</dd></div>
+          <div><dt>ИНН компании</dt><dd>{company.inn || "Не указано"}</dd></div>
+          <div><dt>Должность</dt><dd>{contact?.position || "Не указано"}</dd></div>
+        </dl>
+      </section>
+      <section aria-labelledby="account-details">
+        <h2 id="account-details">Контакты для связи</h2>
+        <dl>
+          <div><dt>Email для входа</dt><dd>{email}</dd></div>
+          <div><dt>Телефон</dt><dd>{contact?.phone || "Не указано"}</dd></div>
+        </dl>
+      </section>
+    </div>
     <Link className="mb-6 inline-block" href="/orders" prefetch={false}>Все заказы</Link>
-    <section className="panel mb-8" aria-labelledby="account-details">
-      <h2 id="account-details">Данные аккаунта</h2>
-      <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <div><dt>Email для входа</dt><dd>{email}</dd></div>
-        <div><dt>Компания</dt><dd>{company.company_name}</dd></div>
-        <div><dt>Местоположение компании</dt><dd>{company.company_location}</dd></div>
-      </dl>
-    </section>
     <section aria-labelledby="account-orders">
       <h2 id="account-orders">Последние заявки</h2>
       {orders === null ? <p role="status">Последние заявки временно недоступны.</p>

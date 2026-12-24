@@ -359,7 +359,12 @@ test("managers share admission, orders and chat while buyers are isolated by com
   assert.equal((await call(preferences, { token: teammate, method: "POST",
     body: { all_orders: true, muted: ["paid"] } })).status, 200)
   assert.deepEqual((await call(preferences, { token: customer })).data, { all_orders: false, muted: [] })
-  const teammateProfile = await call("/portal/me", { token: teammate })
+  const ownProfile = await call("/portal/me?contact=1", { token: customer })
+  assert.deepEqual(ownProfile.data.contact, { full_name: review.full_name, phone: review.phone, position: review.position })
+  assert.equal(ownProfile.data.company.company_location, review.company.location)
+  const teammateProfile = await call("/portal/me?contact=1", { token: teammate })
+  assert.equal(teammateProfile.data.contact, null)
+  assert.equal(teammateProfile.data.company.phone, undefined)
   assert.equal(teammateProfile.data.company.id, id)
   assert.equal(teammateProfile.data.email, teammateEmail, "Account shows the current buyer's email")
   const team = await call(`/admin/portal/companies/${id}/members`, { token: managerB })

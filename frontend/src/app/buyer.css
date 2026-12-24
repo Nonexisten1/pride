@@ -43,3 +43,13 @@
   .buyer-shell .pride-nav-account-links { grid-column: 1 / -1; flex-direction: row; justify-content: space-between; }
   .buyer-shell :focus-visible { scroll-margin-block: 130px; }
 }
+
+.buyer-content:has(.buyer-profile) h1 { font-weight: 400; line-height: 39px; text-transform: uppercase; }
+.buyer-profile { display: grid; gap: 78px; margin-block: 46px; }
+.buyer-profile h2 { font-size: 14px; line-height: 17px; margin-bottom: 29px; text-transform: uppercase; }
+.buyer-profile dl { display: grid; grid-template-columns: minmax(0, 450px); gap: 32px 40px; }
+.buyer-profile dt { color: #585568; font-size: 12px; line-height: 15px; margin-bottom: 4px; }
+.buyer-profile dd { font-size: 12px; padding: 4px 8px; border-bottom: 1px solid #ccc9d4; }
+@media (min-width: 801px) {
+  .buyer-profile section:first-child dl { grid-template-columns: repeat(2, minmax(0, 450px)); }
+}
