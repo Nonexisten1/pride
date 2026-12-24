@@ -45,7 +45,7 @@ export default async function Account() {
         </dl>
       </section>
     </div>
-    <Link className="mb-6 inline-block" href="/cart?tab=history" prefetch={false}>История заказов</Link>
+    <Link className="mb-6 inline-block" href="/orders" prefetch={false}>Все заказы</Link>
     <section aria-labelledby="account-orders">
       <h2 id="account-orders">Последние заявки</h2>
       {orders === null ? <p role="status">Последние заявки временно недоступны.</p>

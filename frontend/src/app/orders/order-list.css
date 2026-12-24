@@ -1,0 +1,18 @@
+.buyer-orders { display: grid; gap: 24px; margin-top: 32px; }
+.buyer-orders li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: 20px;
+  align-items: start;
+  padding: clamp(16px, 3vw, 32px);
+  font-size: 14px;
+  border: 1px solid #e5e3ee;
+  border-radius: 16px;
+}
+.buyer-orders time { color: #585568; font-size: 12px; }
+.buyer-orders strong { font-size: 18px; font-weight: 500; }
+.buyer-orders .notice, .buyer-order-actions { grid-column: 1 / -1; }
+.buyer-order-actions { display: flex; flex-wrap: wrap; gap: 12px 28px; border-top: 1px solid #e5e3ee; padding-top: 20px; }
+@media (max-width: 700px) {
+  .buyer-orders li { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+}

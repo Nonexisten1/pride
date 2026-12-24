@@ -71,7 +71,7 @@ const product = {
 const productPath = "/portal/public-catalog?handle=%D0%B3%D1%83%D0%B1%D0%BA%D0%B0&limit=1"
 const order = {
   id: "o1", created_at: "2026-12-02T09:00:00Z", status_label: "Заказ создан",
-  effective_total_kopecks: 15000000, proposal: { status: "pending" },
+  effective_items: [{ quantity: 3 }, { quantity: 10 }], effective_total_kopecks: 15000000, proposal: { status: "pending" },
 }
 
 function respond(path, data, status = 200) {
@@ -187,7 +187,7 @@ test("the account and order history show the buyer's orders and keep profile nav
   const account = renderToStaticMarkup(await Account())
   assert.match(account, /buyer@example\.test/)
   assert.match(account, /href="\/orders\/o1".*Ожидает решения по предложению/)
-  assert.match(account, /href="\/cart\?tab=history"/)
+  assert.match(account, /href="\/orders"/)
 
   respond("/portal/orders?limit=30&offset=0", { orders: [{ ...order, proposal: null }], count: 1 })
   const history = renderToStaticMarkup(await Orders({ searchParams: Promise.resolve({}) }))
@@ -304,7 +304,7 @@ test("pagination changes only the page query parameter", () => {
   assert.deepEqual(links.map(link => link.getAttribute("href")), ["/cart?tab=history&page=1", "/cart?tab=history&page=3"])
 })
 
-test("the cart requires an active buyer and verifies membership before displaying either tab", async () => {
+test("the cart verifies membership before displaying a draft or redirecting old history links", async () => {
   const { default: Cart } = await import("../src/app/cart/page")
   const open = async search => renderToStaticMarkup(await Cart({ searchParams: Promise.resolve(search) }))
   await assert.rejects(() => open({}), /redirect \/login/)
@@ -316,32 +316,42 @@ test("the cart requires an active buyer and verifies membership before displayin
   await assert.rejects(() => open({}), /Portal returned 500/)
   respond("/portal/me", profile)
   document.body.innerHTML = await open({ tab: ["history", "history"] })
-  assert.equal(document.querySelector('nav [aria-current="page"]').getAttribute("href"), "/cart")
   assert.match(document.body.textContent, /Заявка на заказ/)
   assert.deepEqual(requests.map(([path]) => path), ["/portal/me", "/portal/me", "/portal/me"])
 })
 
-test("cart history shows pending company orders and keeps the history tab when paging", async () => {
+test("old history links redirect to the same orders page and never trust raw query values", async () => {
   const { default: Cart } = await import("../src/app/cart/page")
-  const open = async search => renderToStaticMarkup(await Cart({ searchParams: Promise.resolve(search) }))
   cookies.set("pride_customer", "buyer")
   respond("/portal/me", profile)
+  const history = page => Cart({ searchParams: Promise.resolve({ tab: "history", page }) })
+  await assert.rejects(() => history("2"), /redirect \/orders\?page=2$/)
+  await assert.rejects(() => history("not-a-number"), /redirect \/orders$/)
+  await assert.rejects(() => history(["2", "3"]), /redirect \/orders$/)
+})
+
+test("orders show the effective position count, total and links for each order without extra requests", async () => {
+  const open = async page => renderToStaticMarkup(await Orders({ searchParams: Promise.resolve({ page }) }))
+  cookies.set("pride_customer", "buyer")
   respond("/portal/orders?limit=30&offset=0", { orders: [], count: 0 })
-  assert.match(await open({ tab: "history" }), /У компании пока нет заявок/)
+  assert.match(await open(), /У компании пока нет заявок/)
   respond("/portal/orders?limit=30&offset=30", {
     orders: [{ ...order, status_label: "Заявка отправлена", proposal: null }], count: 70,
   })
-  document.body.innerHTML = await open({ tab: "history", page: "2" })
-  assert.equal(document.querySelector('nav [aria-current="page"]').getAttribute("href"), "/cart?tab=history")
+  document.body.innerHTML = await open("2")
   assert.equal(document.querySelector('a[href="/orders/o1"]').textContent, "Заявка o1")
   assert.match(document.body.textContent, /Заявка отправлена/)
-  assert.doesNotMatch(document.body.textContent, /Заявка на заказ/)
+  assert.match(document.body.textContent, /Позиций: 2/)
+  assert.match(document.body.textContent, /150\s000,00\s₽/)
+  assert.ok(document.querySelector('a[href="/chat?order_id=o1"]'))
+  assert.ok(document.querySelector('a[href="/documents?order_id=o1"]'))
   const links = [...document.querySelectorAll('nav[aria-label="Страницы заявок"] a')]
-  assert.deepEqual(links.map(link => link.getAttribute("href")), ["/cart?tab=history&page=1", "/cart?tab=history&page=3"])
+  assert.deepEqual(links.map(link => link.getAttribute("href")), ["/orders?page=1", "/orders?page=3"])
+  assert.equal(requests.length, 2)
   respond("/portal/orders?limit=30&offset=60", { orders: [], count: 1 })
-  assert.match(await open({ tab: "history", page: "3" }), /На этой странице заявок нет/)
+  assert.match(await open("3"), /На этой странице заявок нет/)
   respond("/portal/orders?limit=30&offset=0", {}, 401)
-  await assert.rejects(() => open({ tab: "history" }), /redirect \/login/)
+  await assert.rejects(() => open(), /redirect \/login/)
 })
 
 test("favorites navigation clears the current category and considers products from the whole catalog", async () => {

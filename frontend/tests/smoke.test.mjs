@@ -171,7 +171,7 @@ test("approved buyer can open the storefront, cart, company history and chat", {
   assert.ok(landing.text.includes('href="/cart"'))
   const profile = await expectPage("/account", "Основная информация", cookie)
   assert.ok(profile.text.includes(buyer.email) && profile.text.includes("Последние заявки"))
-  for (const link of ["/products", "/cart", "/cart?tab=history", "/chat"]) {
+  for (const link of ["/products", "/cart", "/orders", "/chat"]) {
     assert.ok(profile.text.includes(`href="${link}"`), link)
   }
   await expectPage("/products", "Каталог товаров", cookie)
@@ -185,8 +185,8 @@ test("approved buyer can open the storefront, cart, company history and chat", {
     await assertRedirect("/catalog", "/products", legacy)
   }
   await expectPage("/cart", "Заявка на заказ", cookie)
-  await expectPage("/cart?tab=history", "Заявки компании", cookie)
-  await expectPage("/orders", "Заявки компании", cookie)
+  await assertRedirect("/cart?tab=history", "/orders", await page("/cart?tab=history", cookie))
+  await expectPage("/orders", "Мои заказы", cookie)
   await expectPage("/chat", "Переписка компании", cookie)
 })
 
