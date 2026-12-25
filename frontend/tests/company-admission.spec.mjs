@@ -73,7 +73,8 @@ async function activateAndSignIn(page, link, email, company, checkFavorites = fa
     await expect(heart).toHaveAttribute("aria-pressed", "true")
     await page.goto("/account")
   }
-  await page.getByRole("button", { name: "Выйти" }).click()
+  await page.getByRole("button", { name: "Профиль" }).click()
+  await page.getByRole("button", { name: "Выход" }).click()
   await expect(page).toHaveURL(/\/login$/)
   if (checkFavorites) {
     await page.goto("/products")

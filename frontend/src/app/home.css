@@ -80,65 +80,26 @@ html:is([data-pride-catalog-motion], :active-view-transition-type(pride-catalog-
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
 }
-.pride-nav :is(.pride-nav-contacts, .pride-nav-cart, .pride-account) {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  max-width: 100%;
-  min-height: 38px;
-  padding: 5px 9px;
+.pride-nav-logo { display: grid; place-items: center; width: 72px; aspect-ratio: 72 / 71; background: #ffffffb3; border-radius: 50%; }
+.pride-nav-actions { margin-top: 1px; display: flex; justify-self: end; }
+.pride-nav-actions > a, .header-menu > button {
+  display: grid; place-items: center; width: 44px; height: 38px; min-height: 0;
+  padding: 0; border: 0; border-radius: 0; color: black; background: #ffffffb3; font: inherit;
 }
-.pride-nav :is(.pride-nav-contacts, .pride-nav-cart, .pride-account) img { flex: none; }
-.pride-nav-contacts { justify-self: start; font: 18px var(--home-playfair), serif; text-transform: uppercase; }
-.pride-nav-account-links { display: flex; justify-content: flex-end; align-items: center; gap: 8px; min-width: 0; }
-.pride-nav-cart { flex: none; }
-.pride-nav :is(.pride-nav-cart, .pride-account) { font-size: 14px; }
-.pride-account { min-width: 0; }
-.pride-account-text { display: grid; min-width: 0; text-align: right; line-height: 1.15; overflow-wrap: anywhere; }
-.pride-account-text strong {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-  font-weight: 600;
-}
-.pride-nav-logo { display: grid; place-items: center; width: 72px; aspect-ratio: 72 / 71; }
-.pride-nav-glass { position: relative; isolation: isolate; border-radius: 10px; }
-.pride-nav-logo.pride-nav-glass { border-radius: 50%; }
-.pride-nav-glass::before,
-.pride-nav-glass::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: inherit;
-  pointer-events: none;
-}
-.pride-nav-glass::before {
-  background:
-    radial-gradient(ellipse at 50% 10%, rgb(255 255 255 / 24%), transparent 45%),
-    rgb(255 255 255 / 35%);
-  box-shadow:
-    inset 0 0 0 1px rgb(255 255 255 / 28%),
-    inset 0 -2px 3px rgb(45 32 19 / 16%),
-    0 2px 6px rgb(45 32 19 / 16%);
-  backdrop-filter: blur(2px) saturate(1.25);
-}
-.pride-nav-glass::after {
-  background: conic-gradient(
-    white,
-    transparent 82deg 98deg,
-    rgb(255 255 255 / 90%) 180deg,
-    transparent 262deg 278deg,
-    white
-  );
-  mask-image: radial-gradient(closest-side, transparent calc(100% - 2px), #000 calc(100% - 1px));
-}
-.pride-nav-glass:not(.pride-nav-logo)::after {
-  background: linear-gradient(160deg, #fff9, transparent 75%);
-  mask-image: none;
-  inset: 1px;
-  border: 1px solid #fff3;
+.header-menu { position: relative; font-size: 14px; }
+.header-contacts { margin-top: 1px; justify-self: start; }
+.header-contacts > button { width: 87px; justify-items: start; padding-left: 11px; }
+.header-contacts > button[aria-expanded=true] { width: 151px; }
+.header-panel { position: absolute; top: 100%; background: #ffffffe6; font-size: 10px; }
+.header-panel a { display: block; line-height: 15px; }
+.header-panel a:hover, .header-panel button:hover { text-decoration: underline; }
+.header-contacts .header-panel { left: 0; width: 151px; min-height: 201px; padding: 8px 11px; }
+.header-contacts .header-panel p { margin: 0 0 4px; font: 14px/19px var(--home-playfair), serif; }
+.header-contacts .header-panel a + p { margin-top: 6px; }
+.header-profile .header-panel { right: 0; width: 132px; padding: 8px 11px; text-align: right; }
+.header-profile .header-panel button { background: none; color: inherit; border: 0; padding: 0; font: inherit; min-height: 19px; }
+@media (max-width: 420px) {
+  .pride-nav-actions > a, .header-profile > button { width: 34px; }
 }
 .pride-nav-logo img { grid-area: 1 / 1; z-index: 1; margin-top: 6px; }
 
@@ -225,11 +186,9 @@ html:is([data-pride-catalog-motion], :active-view-transition-type(pride-catalog-
   }
 }
 
-.pride-about { background: #d5be9f url("/pride-home/about-background.webp") center / cover no-repeat; }
+.pride-about { background: #d5be9f url("/pride-home/about-background.webp") left 73% / max(101.56%, 1557px) auto no-repeat; }
 .pride-about-grid { display: grid; grid-template-columns: 62.333% 37.667%; min-height: 660px; }
-.pride-about-logo { display: grid; place-items: center; }
-.pride-about-logo img { width: min(64%, 476px); height: auto; filter: brightness(0) invert(1); }
-.pride-about-copy { padding: 24px 21px 32px clamp(24px, 3vw, 45px); background: rgb(255 255 255 / 60%); }
+.pride-about-copy { grid-column: -2; padding: 24px 21px 32px clamp(24px, 3vw, 45px); background: rgb(255 255 255 / 60%); }
 .pride-about-copy .pride-about-label { color: var(--pride-dark); font-size: 14px; text-transform: uppercase; }
 .pride-about-copy h2 { margin: 32px 0 35px; font: 21px var(--home-playfair), serif; text-transform: uppercase; }
 .pride-about-copy p { font-size: 16px; line-height: 1.39; }
@@ -310,7 +269,8 @@ html:is([data-pride-catalog-motion], :active-view-transition-type(pride-catalog-
 .pride-footer { background: var(--pride-gray); min-height: 328px; padding: 19px 0 28px; font: 16px/1.4 var(--home-pt-sans), sans-serif; text-align: center; }
 .pride-footer-row { display: flex; justify-content: space-between; gap: 12px; padding-inline: 34px 3px; }
 .pride-footer img { margin: 92px auto 17px; display: block; object-fit: cover; mix-blend-mode: luminosity; }
-:is(.pride-landing, .buyer-shell) .pride-footer { min-height: 293px; padding: 42px 0 38px; background: linear-gradient(#f0ebe4, #ede7df); }
+:is(.pride-landing, .buyer-shell) .pride-footer { min-height: 293px; padding: 42px 0 38px; background: white; }
+.pride-landing .pride-footer { background: linear-gradient(#f0ebe4, #ede7df); }
 .pride-landing-footer { display: grid; grid-template-columns: 1fr auto 1fr; align-items: start; text-align: start; }
 .pride-landing-footer img { margin: 0; }
 .pride-landing-footer .pride-footer-logo { grid-column: 2; }
@@ -341,11 +301,6 @@ html:is([data-pride-catalog-motion], :active-view-transition-type(pride-catalog-
 }
 @media (max-width: 720px) {
   .pride-wrap { width: calc(100% - 32px); }
-  .pride-nav :is(.pride-nav-contacts, .pride-nav-cart, .pride-account) { font-size: 12px; gap: 5px; padding-inline: 6px; }
-  .pride-nav-account-links { flex-direction: column; align-items: flex-end; gap: 3px; }
-  .pride-nav :is(.pride-nav-cart, .pride-account) { min-height: 34px; }
-  .pride-account-text strong { display: block; white-space: nowrap; text-overflow: ellipsis; }
-  .pride-account img { width: 20px; height: 20px; }
   .pride-nav-logo { width: 56px; }
   .pride-banner { min-height: 590px; }
   .pride-banner-slide > img { object-position: 57% center; }
@@ -365,8 +320,7 @@ html:is([data-pride-catalog-motion], :active-view-transition-type(pride-catalog-
   .pride-category h2 { height: auto; min-height: 42px; }
   .pride-category p { white-space: normal; }
   .pride-about-grid, .pride-contacts-grid, .pride-articles { grid-template-columns: 1fr; }
-  .pride-about-logo { aspect-ratio: 692 / 660; }
-  .pride-about-grid { gap: 0; }
+  .pride-about-grid { gap: 0; padding-top: 60vw; }
   .pride-about-copy h2 { margin: 16px 0; }
   .pride-line[open] { height: auto; padding-bottom: 12px; }
   .pride-article-grid { grid-template-columns: 1fr; }

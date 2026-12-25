@@ -1,3 +1,5 @@
+import { HeaderMenu } from "./header-menu"
+import { logout } from "./actions"
 import Image from "next/image"
 import Link from "next/link"
 import localFont from "next/font/local"
@@ -30,24 +32,10 @@ export async function PrideSite({ children, catalog = false, product = false }: 
   const [staffToken, customerToken] = await Promise.all([session("user"), session("customer")])
   const staff = await headerSession<{ role: "administrator" | "manager" }>("/admin/portal/me", staffToken)
   const account = staff ? null : await headerSession<CustomerAccount>("/portal/me", customerToken)
-  const accountLabel = staff
-    ? `Личный кабинет (${staff.role === "administrator" ? "Администратор" : "Менеджер"})`
-    : "Личный кабинет"
   const transitionClass = catalog ? "pride-catalog-slide" : "pride-landing-slide"
   const transition = { "pride-catalog-open": transitionClass, "pride-catalog-close": transitionClass, default: "none" }
   const page = <div className={`pride-home ${catalog ? "pride-catalog" : "pride-landing"} ${prideFonts}`}>
-    <PrideHeader catalog={catalog} externalContacts={catalog && !product}>
-      <div className="pride-nav-account-links">
-        {account && <Link className="pride-nav-cart pride-nav-glass" href="/cart" prefetch={false}>Корзина</Link>}
-        <Link className="pride-account pride-nav-glass" href={staff ? "/staff" : account ? "/account" : "/login"} prefetch={false}>
-          <span className="pride-account-text">
-            <span>{accountLabel}</span>
-            {account && <strong title={account.company.company_name}>{account.company.company_name}</strong>}
-          </span>
-          <Image src={prideAssets + "imgGroup8.svg"} alt="" width={28} height={28} />
-        </Link>
-      </div>
-    </PrideHeader>
+    <PrideHeader catalog={catalog} role={staff ? "user" : account ? "customer" : undefined} />
     {children}
     {product ? <footer className="pride-footer pride-product-footer">
       <Image src={prideAssets + "imgPrideLogo014.png"} alt="Pride" width={150} height={127} />
@@ -61,19 +49,36 @@ export async function PrideSite({ children, catalog = false, product = false }: 
   return <ViewTransition default="none" enter={transition} exit={transition}>{page}</ViewTransition>
 }
 
-export function PrideHeader({ children, catalog = false, externalContacts = false }: {
-  children: ReactNode
-  catalog?: boolean
-  externalContacts?: boolean
-}) {
+export function PrideHeader({ catalog = false, role }: { catalog?: boolean; role?: "user" | "customer" }) {
   const LogoLink = catalog ? PrideCatalogLink : Link
+  const profile = <Image src={prideAssets + "profile.svg"} alt="" width={28} height={28} />
+  const socials = [["ВКонтакте", process.env.PRIDE_VK_URL], ["Telegram", process.env.PRIDE_TELEGRAM_URL],
+    ["WhatsApp", process.env.PRIDE_WHATSAPP_URL]]
   return <header className="pride-top">
     <nav className="pride-wrap pride-nav" aria-label="Главное меню">
-      <a className="pride-nav-contacts pride-nav-glass" href={externalContacts ? "/#contacts" : "#contacts"}>Контакты <Image src={prideAssets + "imgIcon.svg"} alt="" width={9} height={5} /></a>
-      <LogoLink className="pride-nav-logo pride-nav-glass" href="/" aria-label="Pride — главная">
+      <HeaderMenu className="header-contacts" label="Контакты" trigger="Контакты">
+        <p>Телефон для связи</p>
+        <a href="tel:+78412496133">8(8412)49-61-33</a>
+        <a href="tel:+78412496403">8(8412)49-64-03</a>
+        <p>Почта для связи</p>
+        <a href="mailto:pride.zakaz@gmail.com">pride.zakaz@gmail.com</a>
+        <a href="mailto:pnz.pride@gmail.com">pnz.pride@gmail.com</a>
+        {socials.some(([, url]) => url) && <p>Social Media</p>}
+        {socials.map(([name, url]) => url?.startsWith("https://") && <a key={name} href={url}>{name}</a>)}
+      </HeaderMenu>
+      <LogoLink className="pride-nav-logo" href="/" aria-label="Pride — главная">
         <Image src={prideAssets + "imgVector2.svg"} alt="" width={62} height={53} />
       </LogoLink>
-      {children}
+      <div className="pride-nav-actions">
+        {role === "customer" && <>
+          <Link href="/chat" prefetch={false}><Image src={prideAssets + "mail.svg"} alt="Сообщения" width={27} height={28} /></Link>
+          <Link href="/cart" prefetch={false}><Image src={prideAssets + "cart.svg"} alt="Корзина" width={24} height={24} /></Link>
+        </>}
+        {role ? <HeaderMenu className="header-profile" label="Профиль" trigger={profile}>
+          <Link className="pride-account" href={role === "user" ? "/staff" : "/account"} prefetch={false}>Личный кабинет</Link>
+          <form action={logout.bind(null, role)}><button type="submit">Выход</button></form>
+        </HeaderMenu> : <Link className="pride-account" href="/login" prefetch={false}>{profile}<span className="sr-only">Личный кабинет</span></Link>}
+      </div>
     </nav>
   </header>
 }

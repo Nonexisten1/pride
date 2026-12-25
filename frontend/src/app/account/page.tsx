@@ -44,6 +44,7 @@ export default async function Account() {
           <div><dt>Телефон</dt><dd>{contact?.phone || "Не указано"}</dd></div>
         </dl>
       </section>
+      <div className="buyer-password"><Link href="/account/password">Сменить пароль</Link></div>
     </div>
     <Link className="mb-6 inline-block" href="/orders" prefetch={false}>Все заказы</Link>
     <section aria-labelledby="account-orders">

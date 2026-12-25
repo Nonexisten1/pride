@@ -28,12 +28,12 @@ export default async function Cart({ searchParams }: { searchParams: Promise<Sea
   const draftKeys = orderDraftKeys(account.member_id, token)
   const saved = tab === "favorites"
   return <div className="buyer-cart">
-    <h1>{saved ? "Избранное" : "Корзина"}</h1>
+    <h1>Корзина</h1>
     <nav aria-label="Разделы корзины">
       <Link href="/cart" aria-current={!saved ? "page" : undefined}>Корзина</Link>
       <Link href="/cart?tab=favorites" aria-current={saved ? "page" : undefined}>Избранное</Link>
     </nav>
-    <OrderDraft key={draftKeys.storageKey} {...draftKeys} summaryAfterProducts={saved}>
+    <OrderDraft key={draftKeys.storageKey} {...draftKeys} view={saved ? "favorites" : "checkout"}>
       {saved && await SavedProducts({ token, offset: pageOffset(page) })}
     </OrderDraft>
   </div>
