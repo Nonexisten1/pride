@@ -47,3 +47,13 @@ test('archive selects only confirmed receipts; old clients retain the complete h
   assert.deepEqual(photos,[])
   await assert.rejects(list({view:'other'}))
 })
+
+test('migration assigns unique numbers without assuming receipt for old orders', async () => {
+  const { Migration20261225120000 } = require('../src/modules/admission/migrations/Migration20261225120000')
+  const statements = []
+  await Migration20261225120000.prototype.up.call({ addSql: sql => statements.push(sql) })
+  const sql = statements.join(';')
+  assert.match(sql, /alter table portal_order_request\s+add column order_number serial not null unique/i)
+  assert.match(sql, /add column received_at timestamptz\s*$/i)
+  assert.doesNotMatch(sql, /update portal_order_request/i)
+})
