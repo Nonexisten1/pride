@@ -1,36 +1,38 @@
-.buyer-messages .panel { padding: 18px; border-radius: 16px; }
-.buyer-messages section.panel { max-height: max(300px, calc(100dvh - 510px)); overflow-y: auto; }
-.buyer-messages ol { display: flex; flex-direction: column; gap: 12px; }
+.buyer-messages .panel { padding: 0; border: none; border-radius: 0; }
+.buyer-messages section.panel { height: clamp(280px, 100dvh - 310px, 803px); margin-block: 42px 12px; overflow-y: auto; padding: 0 12px 12px; }
+.buyer-messages ol { display: grid; gap: 16px; }
 .buyer-messages li { border: 0; }
 .buyer-messages article {
-  width: fit-content;
-  max-width: 82%;
-  padding: 14px 18px;
-  background: #f5f4f8;
-  border-radius: 18px 18px 18px 4px;
-  font-size: 14px;
+  position: relative; width: fit-content; max-width: 80%; padding: 10px 14px;
+  background: var(--pride-gray); border: 1px solid #494949; font-size: 12px;
 }
-.buyer-messages [data-sender="customer"] {
-  margin-left: auto;
-  background: #e6e1fa;
-  border-radius: 18px 18px 4px;
+.buyer-messages article p { margin: 0; line-height: 1.4; }
+.buyer-messages [data-sender="customer"] { margin-left: auto; background: white; }
+.buyer-messages article:not([data-sender="system"])::before {
+  content: ""; position: absolute; bottom: -1px; left: -7px; width: 12px; height: 12px;
+  background: inherit; transform: skewX(-45deg); border: solid #494949; border-width: 0 0 1px 1px;
 }
-.buyer-messages [data-sender="system"], .message-day {
-  margin-inline: auto;
-  text-align: center;
-  background: transparent;
-  font-size: 13px;
-  color: #585568;
+.buyer-messages article[data-sender="customer"]::before {
+  left: auto; right: -7px; transform: skewX(45deg); border-width: 0 1px 1px 0;
 }
-.message-day { padding: 12px 0; }
-.buyer-messages time, .message-file { color: #585568; font-size: 12px; }
-.buyer-messages p:has(> .message-file) { background: white; border-radius: 10px; padding: 12px; }
-.message-file { display: block; margin-top: 4px; }
-.buyer-messages form.panel { gap: 10px; }
-.buyer-messages form h2 { font-size: 16px; margin: 0; }
-.buyer-messages form label { font-size: 14px; min-width: 0; }
-@media (min-width: 1000px) {
-  .buyer-messages form.panel { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; align-items: end; }
-  .buyer-messages form :is(h2, p, div) { grid-column: 1 / -1; }
-  .buyer-messages form button[type="submit"] { grid-area: 2 / 3; }
+.buyer-messages time { position: absolute; left: calc(100% + 6px); bottom: 0; font-size: 8px; white-space: nowrap; }
+.buyer-messages [data-sender="customer"] time { left: auto; right: calc(100% + 6px); }
+.buyer-messages [data-sender="system"], .message-day { margin-inline: auto; text-align: center; background: white; font-size: 12px; }
+.buyer-messages [data-sender="system"] { border: 0; }
+.message-day { border-top: 1px solid #aaa; padding: 8px 0 16px; }
+.buyer-messages p:has(> .message-file) { padding: 4px 0 4px 38px; background: url("/pride-home/document.svg") left center no-repeat; }
+.message-file { display: block; font-size: 10px; }
+.buyer-messages form.panel {
+  grid-template-columns: 48px minmax(0, 752px) 48px; gap: 12px clamp(8px, 2vw, 24px);
+  padding-top: 14px; border-top: 1px solid #aaa;
+}
+.buyer-messages form :is(p, div) { grid-column: 1 / -1; }
+.buyer-messages .message-input { grid-area: 1 / 2; }
+.buyer-messages .message-input textarea { resize: vertical; font: 400 12px/17px var(--home-inter); height: 48px; padding: 14px 8px; border: 1px solid black; border-radius: 0; }
+.buyer-messages .message-attach { grid-area: 1 / 1; background: #d9d9d9 url("/pride-home/attachment.svg") center no-repeat; height: 48px; }
+.buyer-messages .message-attach:focus-within { outline: 2px solid black; }
+.buyer-messages .message-attach input { opacity: 0; cursor: pointer; height: 48px; }
+.buyer-messages form button[type="submit"] {
+  grid-area: 1 / 3; background: #d9d9d9 url("/pride-home/send.svg") center no-repeat;
+  width: 48px; height: 48px; border: none; padding: 0; border-radius: 0;
 }

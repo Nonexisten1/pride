@@ -121,6 +121,8 @@ bun run start
 
 Приложение Next.js находится в `frontend/`. Для локального запуска нужны Node.js 24, Bun и запущенный Medusa с применёнными миграциями из `backend/`. Портал подключается к `http://127.0.0.1:9000`. При другом адресе скопируйте `frontend/.env.example` в `frontend/.env.local` и задайте `MEDUSA_URL`.
 
+Если нужны ссылки в меню «Контакты», задайте в `frontend/.env.local` официальные HTTPS-адреса `PRIDE_VK_URL`, `PRIDE_TELEGRAM_URL` и `PRIDE_WHATSAPP_URL`. Незаданные ссылки не отображаются.
+
     cd frontend
     bun install
     bun run dev

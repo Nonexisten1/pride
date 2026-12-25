@@ -11,11 +11,11 @@ const sections = [
   ["/chat", "Сообщения"],
   ["/documents", "Документы"],
   ["/account/notifications", "Уведомления"],
-  ["/account/password", "Сменить пароль"],
 ]
 
 export function BuyerNavigation() {
-  const path = usePathname()
+  const pathname = usePathname()
+  const path = pathname === "/account/password" ? "/account" : pathname
   const detail = path.startsWith("/orders/")
   return <nav className="buyer-menu" aria-label="Разделы кабинета компании">
     {sections.map(([href, label]) => <Link key={href} href={href} prefetch={false}

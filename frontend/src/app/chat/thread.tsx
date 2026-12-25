@@ -46,11 +46,11 @@ export async function ChatThread({ query, company }: { query: ChatQuery; company
   const messages = feed?.messages.slice().reverse() ?? []
   const dates = messages.map(message => day.format(new Date(message.created_at)))
   return <>
-    <div className="flex flex-wrap gap-5">
-      <Link href={back} prefetch={false}>{order ? "К заявке" : company ? "К компании" : "Кабинет компании"}</Link>
+    {(company || order) && <div className="flex flex-wrap gap-5">
+      <Link href={back} prefetch={false}>{order ? "К заявке" : "К компании"}</Link>
       {order && <Link href={path} prefetch={false}>Вся переписка компании</Link>}
-    </div>
-    <h1 className="mt-4">{order ? "Переписка по заявке" : "Переписка компании"}</h1>
+    </div>}
+    <h1 className={company ? "mt-4" : undefined}>{!company ? "Сообщения" : order ? "Переписка по заявке" : "Переписка компании"}</h1>
     <History key={`${path}:${order ?? ""}:${currentPage}`} latest={feed?.messages[0]?.id}>
       {company && <LiveChat company={company} />}
       <Receipts company={company} revision={feed?.messages.filter(m => m.unread).map(m => m.id).join(",") ?? ""} />
@@ -59,7 +59,7 @@ export async function ChatThread({ query, company }: { query: ChatQuery; company
           {!company && dates[i] !== dates[i - 1] && <p className="message-day">{dates[i]}</p>}
           <article data-sender={message.sender_type} data-unread={message.unread ? message.id : undefined} className="py-4">
             <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-              <p className="font-semibold">{message.sender_type === "system" ? author.system : message.author_email ?? author[message.sender_type]}</p>
+              {company && <p className="font-semibold">{message.sender_type === "system" ? author.system : message.author_email ?? author[message.sender_type]}</p>}
               <time className="text-sm" dateTime={message.created_at}>{company ? moscowDate(message.created_at) : time.format(new Date(message.created_at))}</time>
               {!order && message.order_id && <Link prefetch={false}
                 href={`${path}?${new URLSearchParams({ order_id: message.order_id })}`}>Переписка по заявке</Link>}

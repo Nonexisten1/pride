@@ -35,7 +35,15 @@ function legacyDraft(storageKey: string, legacyKey?: string) {
   }
 }
 
-export function OrderDraft({ storageKey, legacyKey, children, summaryAfterProducts = false }: {
+const lineAmount = (line: OrderLine) => line.unit_amount_kopecks * line.quantity
+
+function lineTitle(line: OrderLine) {
+  return line.variant_title && line.variant_title.toLowerCase() !== "default variant"
+    ? `${line.product_title} · ${line.variant_title}` : line.product_title
+}
+
+export function OrderDraft({ storageKey, legacyKey, children, summaryAfterProducts = false, view }: {
+  view?: "favorites" | "checkout"
   storageKey: string
   legacyKey?: string
   children?: ReactNode
@@ -94,11 +102,17 @@ export function OrderDraft({ storageKey, legacyKey, children, summaryAfterProduc
     }
   }
 
+  if (view === "favorites") return <Context value={{ cart, pending, change }}>
+    <Feedback error={error} />
+    {children}
+  </Context>
+
   const items = cart?.items ?? []
-  const total = items.reduce((sum, item) => sum + item.unit_amount_kopecks * item.quantity, 0)
+  const checkout = view === "checkout"
+  const total = items.reduce((sum, item) => sum + lineAmount(item), 0)
   const remaining = Math.max(0, minimumOrderKopecks - total)
   const unavailable = items.some(item => !item.available)
-  const change = (next: OrderLine[]) => {
+  function change(next: OrderLine[]) {
     if (cart) void run({ action: "edit", revision: cart.revision, items: positions(next) })
   }
 
@@ -106,7 +120,7 @@ export function OrderDraft({ storageKey, legacyKey, children, summaryAfterProduc
     {summaryAfterProducts && children}
     {(!summaryAfterProducts || items.length > 0 || orderId || error) && <section id="order-draft" className="panel mb-5 grid gap-3 scroll-mt-4" aria-labelledby="draft-heading">
       <div className="flex flex-wrap items-baseline justify-between gap-3">
-        <h2 id="draft-heading">Заявка на заказ</h2>
+        <h2 id="draft-heading" className={checkout ? "sr-only" : undefined}>Заявка на заказ</h2>
         {summaryAfterProducts && <Link href="/cart" prefetch={false}>Открыть корзину</Link>}
       </div>
       {orderId && <p role="status">Заявка отправлена. <Link href={`/orders/${orderId}`}>Открыть заявку</Link></p>}
@@ -117,38 +131,50 @@ export function OrderDraft({ storageKey, legacyKey, children, summaryAfterProduc
         event.preventDefault()
         if (!pending && !remaining && !unavailable) void run({ action: "submit", revision: cart.revision })
       }}>
-        <ul className="divide-y divide-[#cbd0c2]">
+        <ul className="cart-lines divide-y divide-[#cbd0c2]" aria-label="Позиции в корзине">
           {items.map(line => {
             const photo = photoUrl(line.thumbnail)
+            const title = lineTitle(line)
+            const update = (quantity: number) => change(items.map(item => item.variant_id === line.variant_id ? { ...item, quantity } : item))
+            const locked = pending || !line.available
             return <li key={line.variant_id} className="flex flex-wrap items-end gap-3 py-3">
-              {photo && <Image src={photo} alt="" width={88} height={88} unoptimized />}
-              <div className="min-w-0 flex-1 basis-48">
-                <p className="font-semibold">{line.product_title} · {line.variant_title}</p>
-                <p>{line.available ? `${rub(line.unit_amount_kopecks)} за коробку` : "Недоступно для заказа"}</p>
+              {photo && <Image src={photo} alt="" width={checkout ? 285 : 88} height={checkout ? 254 : 88} unoptimized />}
+              <div className="cart-description min-w-0 flex-1 basis-48">
+                <p>{title}</p>
+                {!line.available && <p>Недоступно для заказа</p>}
+                {!checkout && line.available && <p>{rub(line.unit_amount_kopecks)} за ТП</p>}
               </div>
-              <label className="w-24">Коробок
-                <input key={cart.revision} type="number" min={1} max={maximumBoxes} step={1} defaultValue={line.quantity} disabled={pending || !line.available}
-                  aria-label={`Количество коробок: ${line.product_title} · ${line.variant_title}`}
-                  onBlur={event => {
-                    const quantity = event.target.valueAsNumber
-                    if (Number.isInteger(quantity) && quantity >= 1 && quantity <= maximumBoxes && quantity !== line.quantity) {
-                      change(items.map(item => item.variant_id === line.variant_id ? { ...item, quantity } : item))
-                    }
-                    event.target.value = String(line.quantity)
-                  }}
-                  onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur() } }} />
-              </label>
-              <button type="button" className="secondary" disabled={pending} onClick={() => change(items.filter(item => item.variant_id !== line.variant_id))}
-                aria-label={`Убрать: ${line.product_title} · ${line.variant_title}`}>Убрать</button>
+              <div className="cart-quantity">
+                <label>{checkout ? "Количество" : "Количество, ТП"}
+                  <input key={cart.revision} type="number" min={1} max={maximumBoxes} step={1} defaultValue={line.quantity} disabled={locked}
+                    aria-label={`Количество ТП: ${title}`}
+                    onBlur={event => {
+                      const quantity = event.target.valueAsNumber
+                      if (Number.isInteger(quantity) && quantity >= 1 && quantity <= maximumBoxes && quantity !== line.quantity) update(quantity)
+                      event.target.value = String(line.quantity)
+                    }}
+                    onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur() } }} />
+                </label>
+                <button type="button" disabled={locked || line.quantity >= maximumBoxes} aria-label={`Увеличить: ${title}`} onClick={() => update(line.quantity + 1)}>+</button>
+                <button type="button" disabled={locked || line.quantity <= 1} aria-label={`Уменьшить: ${title}`} onClick={() => update(line.quantity - 1)}>−</button>
+              </div>
+              <button type="button" className="cart-remove secondary" disabled={pending} onClick={() => change(items.filter(item => item.variant_id !== line.variant_id))}
+                aria-label={`Убрать: ${title}`}>В корзине {checkout ? <Image src="/pride-home/in-cart.svg" width={36} height={36} alt="" /> : <span aria-hidden="true">☑</span>}</button>
             </li>
           })}
         </ul>
         <div className="cart-total grid gap-3">
-          <p className="font-semibold">По каталогу {rub(total)}</p>
+          {checkout && <ul aria-label="Состав заказа">
+            {items.map(line => <li key={line.variant_id}>
+              <span>{lineTitle(line)}</span>
+              <span className="cart-pack-count">{line.quantity} ТП</span>
+              <span>{rub(lineAmount(line))}</span>
+            </li>)}
+          </ul>}
+          <p className="font-semibold">{checkout ? "К оплате:" : "По каталогу"} {rub(total)}</p>
           {remaining > 0 && <p role="status">До минимальной суммы заявки осталось {rub(remaining)}.</p>}
-          <p className="text-sm">Чтобы сохранить новое количество, нажмите Enter или перейдите к другому полю.</p>
-          <p className="text-sm">Сервер рассчитает цену при отправке заявки. Менеджер проверит наличие и подтвердит заказ.</p>
-          <button type="submit" className="justify-self-start" disabled={pending || remaining > 0 || unavailable}>{pending ? "Сохраняем…" : "Отправить заявку"}</button>
+          <button type="submit" disabled={pending || remaining > 0 || unavailable}>{pending ? "Сохраняем…" : checkout ? "Сформировать счёт" : "Отправить заявку"}</button>
+          <p className="text-sm">Кнопка отправит заявку менеджеру. Он проверит наличие и подтвердит заказ.</p>
         </div>
       </form>}
     </section>}
@@ -168,7 +194,7 @@ export function AddLine({ line, className = "secondary", label = "Добавит
   const existing = items.find(item => item.variant_id === line.variant_id)
   const limitReached = existing ? existing.quantity >= maximumBoxes : items.length >= maximumOrderLines
   return <button type="button" className={className} disabled={!cart || pending || limitReached}
-    aria-label={`${label}: ${line.product_title} · ${line.variant_title}`}
+    aria-label={`${label}: ${lineTitle(line)}`}
     onClick={() => change(existing
       ? items.map(item => item.variant_id === line.variant_id ? { ...line, quantity: item.quantity + 1 } : item)
       : [...items, line])}>

@@ -12,6 +12,6 @@ export function RemoveFavorite({ id, title }: { id: string; title: string }) {
     if (removed) router.refresh()
   }, [removed, router])
   if (error) return <button type="button" onClick={sync}>Обновить избранное</button>
-  return <button type="button" className="secondary" disabled={disabled || removed} onClick={() => toggle(id)}
-    aria-label={`Убрать из избранного: ${title}`}>Убрать из избранного</button>
+  return <button type="button" className="saved-remove" disabled={disabled || removed} onClick={() => toggle(id)}
+    aria-label={`Убрать из избранного: ${title}`}><span className="sr-only">Убрать из избранного</span></button>
 }

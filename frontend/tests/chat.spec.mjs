@@ -16,7 +16,7 @@ test("manager downloads buyer attachments and replies to the open chat without r
   const attachmentName = `Скачать ${filename}`
 
   await signIn(buyer, "/login", approvedBuyer.email, approvedBuyer.password)
-  await buyer.getByRole("link", { name: "Сообщения" }).click()
+  await buyer.locator(".pride-nav").getByRole("link", { name: "Сообщения" }).click()
   const word = await readFile(new URL("../../backend/tests/fixtures/chat.docx", import.meta.url))
   const second = `chat-${randomUUID()}.docx`
   await buyer.getByLabel("Вложение").setInputFiles([{
@@ -68,7 +68,7 @@ test('live counter synchronizes two devices after visible reading', async ({ pag
     await signIn(page, '/login', approvedBuyer.email, approvedBuyer.password)
     await connection
     await signIn(sender, '/login', secondBuyer.email, secondBuyer.password)
-    await sender.getByRole('link', { name: 'Сообщения' }).click()
+    await sender.locator(".pride-nav").getByRole('link', { name: 'Сообщения' }).click()
     await sender.getByLabel('Сообщение', { exact: true }).fill(text)
     await sender.getByRole('button', { name: 'Отправить', exact: true }).click()
     const count = page.locator('[aria-label^="Непрочитанных сообщений:"]')
@@ -84,7 +84,7 @@ test('live counter synchronizes two devices after visible reading', async ({ pag
       }
     })
     await signIn(device, '/login', approvedBuyer.email, approvedBuyer.password)
-    await device.getByRole('link', { name: 'Сообщения' }).click()
+    await device.locator(".pride-nav").getByRole('link', { name: 'Сообщения' }).click()
     await device.getByText(text).scrollIntoViewIfNeeded()
     await device.waitForFunction(() => window.chatSocket?.readyState === WebSocket.OPEN)
     const reconnect = device.waitForEvent('websocket', ws => ws.url().includes('/chat-live'))

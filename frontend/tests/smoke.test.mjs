@@ -140,7 +140,7 @@ test("administrator can open staff management and the statistics page is retired
   skip: !admin.email || !admin.password,
 }, async () => {
   const cookie = await cookieFor("user", admin.email, admin.password)
-  const landing = await expectPage("/", "Личный кабинет (Администратор)", cookie)
+  const landing = await expectPage("/", "Личный кабинет", cookie)
   assert.match(landing.text, /class="pride-account[^"]*" href="\/staff"/)
   const home = await expectPage("/staff", "Заявки компаний", cookie)
   assert.ok(home.text.includes('href="/staff/team"') && !home.text.includes('href="/staff/statistics"'))
@@ -153,7 +153,7 @@ test("manager can open orders while administrative pages remain closed", {
   skip: !manager.email || !manager.password,
 }, async () => {
   const cookie = await cookieFor("user", manager.email, manager.password)
-  const landing = await expectPage("/", "Личный кабинет (Менеджер)", cookie)
+  const landing = await expectPage("/", "Личный кабинет", cookie)
   assert.match(landing.text, /class="pride-account[^"]*" href="\/staff"/)
   const home = await expectPage("/staff", "Заявки компаний", cookie)
   assert.ok(!home.text.includes('href="/staff/team"') && !home.text.includes('href="/staff/statistics"'))
@@ -184,9 +184,9 @@ test("approved buyer can open the storefront, cart, company history and chat", {
   } else {
     await assertRedirect("/catalog", "/products", legacy)
   }
-  await expectPage("/cart", "Заявка на заказ", cookie)
+  await expectPage("/cart", "Корзина", cookie)
   await assertRedirect("/cart?tab=history", "/orders", await page("/cart?tab=history", cookie))
   await expectPage("/orders", "Мои заказы", cookie)
-  await expectPage("/chat", "Переписка компании", cookie)
+  await expectPage("/chat", "Сообщения", cookie)
 })
 

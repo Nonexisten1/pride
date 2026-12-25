@@ -43,7 +43,6 @@ export default function Home() {
 
     <section className="pride-about" id="about" aria-labelledby="about-title">
       <div className="pride-wrap pride-about-grid">
-        <div className="pride-about-logo"><Image src={assets + "imgVector3.svg"} alt="" width={476} height={403} /></div>
         <div className="pride-about-copy">
           <p className="pride-about-label">О компании</p>
           <h2 id="about-title">Мы — Pride</h2>

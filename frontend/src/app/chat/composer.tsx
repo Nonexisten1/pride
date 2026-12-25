@@ -47,20 +47,26 @@ export function ChatComposer({ company, order, recipients = [] }: { company?: st
   }, {})
 
   return <form action={submit} className="panel grid gap-4" aria-busy={pending}>
-    <h2>Новое сообщение</h2>
-    <label>Сообщение
-      <textarea rows={company ? 4 : 2} maxLength={2000} value={text} disabled={pending} onChange={event => {
+    {company && <h2>Новое сообщение</h2>}
+    <label className="message-input"><span className={company ? undefined : "sr-only"}>Сообщение</span>
+      <textarea rows={company ? 4 : 1} placeholder={company ? undefined : "Сообщение"}
+        onKeyDown={event => {
+          if (!company && event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+            event.preventDefault()
+            if (!pending && (text.trim() || files.length)) event.currentTarget.form?.requestSubmit()
+          }
+        }} maxLength={2000} value={text} disabled={pending} onChange={event => {
         setText(event.target.value)
         requestId.current = undefined
       }} />
     </label>
-    <label>Вложение
+    <label className="message-attach"><span className={company ? undefined : "sr-only"}>Вложение</span>
       <input key={fileInputKey} type="file" multiple accept=".pdf,.jpg,.jpeg,.png,.xlsx,.docx" disabled={pending} onChange={event => {
         setFiles(Array.from(event.target.files ?? []))
         requestId.current = undefined
       }} />
     </label>
-    <p className="text-sm">До 5 файлов по 10 МиБ: PDF, JPEG, PNG, XLSX или DOCX.</p>
+    <p className={company ? "text-sm" : "sr-only"}>До 5 файлов по 10 МиБ: PDF, JPEG, PNG, XLSX или DOCX.</p>
     {files.length > 0 && <div className="flex flex-wrap items-center gap-3">
       <p>{files.map(file => file.name).join(", ")}</p>
       <button type="button" className="secondary" onClick={clearAttachment} disabled={pending}>Убрать вложения</button>
@@ -74,7 +80,7 @@ export function ChatComposer({ company, order, recipients = [] }: { company?: st
     </fieldset>}
     <Feedback {...result} />
     <button type="submit" className="justify-self-start" disabled={pending || (!text.trim() && !files.length)}>
-      {pending ? "Отправляем…" : "Отправить"}
+      <span className={company ? undefined : "sr-only"}>{pending ? "Отправляем…" : "Отправить"}</span>
     </button>
   </form>
 }

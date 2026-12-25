@@ -122,9 +122,10 @@ test("the public header routes visitors, buyers, managers and administrators by 
     const link = document.querySelector(".pride-account")
     const cart = document.querySelector('.pride-nav a[href="/cart"]')
     if (link.getAttribute("href") === "/account") {
-      assert.equal(cart?.textContent, "Корзина")
-      assert.equal(cart.nextElementSibling, link)
+      assert.equal(cart?.querySelector("img").alt, "Корзина")
+      assert.equal(cart.previousElementSibling.getAttribute("href"), "/chat")
     } else assert.equal(cart, null)
+    assert.doesNotMatch(document.querySelector("header").textContent, /Мастерская|Менеджер|Администратор/)
     return [link.getAttribute("href"), link.textContent]
   }
   assert.deepEqual(await accountLink(), ["/login", "Личный кабинет"])
@@ -132,17 +133,17 @@ test("the public header routes visitors, buyers, managers and administrators by 
 
   cookies.set("pride_customer", "buyer")
   respond("/portal/me", profile)
-  assert.deepEqual(await accountLink(), ["/account", "Личный кабинетМастерская"])
+  assert.deepEqual(await accountLink(), ["/account", "Личный кабинет"])
   assert.deepEqual(requests.at(-1), ["/portal/me", "Bearer buyer"])
 
   cookies.set("pride_user", "staff")
   respond("/admin/portal/me", { role: "manager" })
-  assert.deepEqual(await accountLink(), ["/staff", "Личный кабинет (Менеджер)"])
+  assert.deepEqual(await accountLink(), ["/staff", "Личный кабинет"])
   assert.deepEqual(requests.at(-1), ["/admin/portal/me", "Bearer staff"])
   respond("/admin/portal/me", { role: "administrator" })
-  assert.deepEqual(await accountLink(), ["/staff", "Личный кабинет (Администратор)"])
+  assert.deepEqual(await accountLink(), ["/staff", "Личный кабинет"])
   respond("/admin/portal/me", {}, 403)
-  assert.deepEqual(await accountLink(), ["/account", "Личный кабинетМастерская"])
+  assert.deepEqual(await accountLink(), ["/account", "Личный кабинет"])
   respond("/portal/me", {}, 503)
   assert.deepEqual(await accountLink(), ["/login", "Личный кабинет"])
   respond("/portal/me", {}, 400)
@@ -166,15 +167,17 @@ test("buyer pages share the cabinet navigation and identify the current section"
   ]
   for (const [path, layout, content] of layouts) {
     pathname = path
-    const active = path === "/orders/por_a" ? "/orders" : path
+    const active = path === "/orders/por_a" ? "/orders" : path === "/account/password" ? "/account" : path
     document.body.innerHTML = renderToStaticMarkup(createElement(layout.default, null, content))
     const menu = document.querySelector('nav[aria-label="Разделы кабинета компании"]')
     assert.ok(menu, active)
     assert.deepEqual([...menu.querySelectorAll('a[aria-current="page"]')].map(a => a.getAttribute("href")), [active])
-    for (const href of ["/account", "/orders", "/cart", "/chat", "/documents", "/account/notifications", "/account/password", "/products"]) {
+    for (const href of ["/account", "/orders", "/cart", "/chat", "/documents", "/account/notifications", "/products"]) {
       assert.ok(document.querySelector(`a[href="${href}"]`), href)
     }
-    assert.match(document.querySelector("header").textContent, /Выйти/)
+    assert.equal(menu.querySelectorAll("a").length, 6)
+    assert.equal(document.querySelectorAll('a[href="/account/password"]').length, path === "/account" ? 1 : 0)
+    assert.match(document.querySelector("header").textContent, /Выход/)
     assert.match(document.querySelector("footer").textContent, /Все права защищены/)
   }
 })
@@ -316,7 +319,7 @@ test("the cart verifies membership before displaying a draft or redirecting old 
   await assert.rejects(() => open({}), /Portal returned 500/)
   respond("/portal/me", profile)
   document.body.innerHTML = await open({ tab: ["history", "history"] })
-  assert.match(document.body.textContent, /Заявка на заказ/)
+  assert.equal(document.querySelector("h1").textContent, "Корзина")
   assert.deepEqual(requests.map(([path]) => path), ["/portal/me", "/portal/me", "/portal/me"])
 })
 
@@ -331,9 +334,11 @@ test("the buyer favorites tab lists only saved products and offers explicit vari
   const content = await Cart({ searchParams: Promise.resolve({ tab: "favorites" }) })
   document.body.innerHTML = renderToStaticMarkup(content)
   assert.equal(document.querySelector('[aria-current="page"]').textContent, "Избранное")
+  assert.equal(document.querySelector("h1").textContent, "Корзина")
+  assert.equal(document.querySelector("#order-draft"), null)
   assert.match(document.body.textContent, /Синяя/)
   assert.match(document.body.textContent, /Красная/)
-  assert.equal(document.querySelectorAll('button[aria-label^="В корзину:"]').length, 2)
+  assert.equal(document.querySelectorAll('button[aria-label^="Добавить в корзину:"]').length, 2)
   assert.ok(requests.some(([path, token]) => path.includes("favorites=1") && token === "Bearer buyer"))
 })
 
@@ -356,9 +361,9 @@ test("orders show the effective position count, total and links for each order w
     orders: [{ ...order, status_label: "Заявка отправлена", proposal: null }], count: 70,
   })
   document.body.innerHTML = await open("2")
-  assert.equal(document.querySelector('a[href="/orders/o1"]').textContent, "Заявка o1")
+  assert.equal(document.querySelector('a[href="/orders/o1"]').textContent, "Детали заказа")
   assert.match(document.body.textContent, /Заявка отправлена/)
-  assert.match(document.body.textContent, /Позиций: 2/)
+  assert.match(document.body.textContent, /Кол-во позиций: 3/)
   assert.match(document.body.textContent, /150\s000,00\s₽/)
   assert.ok(document.querySelector('a[href="/chat?order_id=o1"]'))
   assert.ok(document.querySelector('a[href="/documents?order_id=o1"]'))
@@ -454,7 +459,7 @@ test("the product page keeps prices private and offers only approved catalog var
   const guest = await renderSite(await page())
   assert.match(guest, /href="\/apply".*Регистрация/)
   assert.doesNotMatch(guest, /pride-product-price/)
-  assert.match(guest, /href="#contacts".*Связаться с менеджером/)
+  assert.match(guest, /id="contacts".*Связаться с менеджером/)
   cookies.set("pride_customer", "buyer")
   respond("/portal/me", profile)
   const privatePath = productPath.replace("public-catalog", "catalog")
