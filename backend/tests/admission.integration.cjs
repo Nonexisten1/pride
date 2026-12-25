@@ -291,6 +291,7 @@ test("managers share admission, orders and chat while buyers are isolated by com
   assert.equal(order.data.order.total_kopecks, 15060000)
   const repeated = await submit([{ variant_id, quantity: 1200 }])
   assert.equal(repeated.data.order.id, order.data.order.id)
+  assert.ok(Number.isInteger(repeated.data.order.order_number))
   assert.equal((await submit([{ variant_id, quantity: 3 }])).status, 409)
   const changePrice = amount => call(`/admin/products/${productId}/variants/${variant_id}`, {
     method: "POST", token: admin, body: { prices: [{ currency_code: "rub", amount }] },
@@ -432,6 +433,12 @@ test("managers share admission, orders and chat while buyers are isolated by com
     assert.equal(result.data.order.effective_total_kopecks, 15080950)
   }
   assert.equal((await mark("ship", employeeToken)).data.order.status_label, "Отправлен")
+  const active = await call("/portal/orders?view=active", { token: customer })
+  const shipped = active.data.orders.find(row => row.id === order.data.order.id)
+  assert.equal(shipped.order_number, repeated.data.order.order_number)
+  assert.notEqual(shipped.order_number, active.data.orders.find(row => row.id === newer.data.order.id).order_number)
+  assert.equal(shipped.effective_items.find(item => item.variant_id === variant_id).quantity, 1201)
+  assert.equal((await call("/portal/orders?view=archive", { token: customer })).data.count, 0)
   assert.equal((await mark("pay", managerA)).data.order.status, "shipped")
   assert.equal((await mark("documents-sent", managerA)).status, 200)
   const messages = (await call(chatPath, { token: customer })).data.messages

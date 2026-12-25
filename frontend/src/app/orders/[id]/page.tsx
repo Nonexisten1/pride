@@ -1,7 +1,7 @@
 import Link from "next/link"
 import { notFound, redirect } from "next/navigation"
 import { portal, PortalError, session } from "../../../lib/portal"
-import { moscowDate } from "../../../lib/orders"
+import { moscowDate, orderNumber } from "../../../lib/orders"
 import type { Order, OrderMessage } from "../../../lib/orders"
 import { OrderDetails } from "../details"
 import { ProposalForm } from "./proposal-form"
@@ -35,7 +35,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
       <Link href={`/chat?order_id=${id}`} prefetch={false}>Переписка по заявке</Link>
     </div>
     <h1 className="mt-4">Заявка</h1>
-    <p className="mb-5 break-all">{order.id} · <time dateTime={order.created_at}>{moscowDate(order.created_at)}</time></p>
+    <p className="mb-5 break-all">{orderNumber(order.order_number)} · <time dateTime={order.created_at}>{moscowDate(order.created_at)}</time></p>
     <OrderDetails order={order} messages={messages}
       proposalControls={order.proposal?.status === "pending" ? <ProposalForm id={order.id} /> : undefined} />
   </>
