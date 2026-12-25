@@ -62,4 +62,4 @@
   .buyer-cart .cart-lines li > img, .buyer-cart .cart-description { grid-area: auto / 1 / auto / -1; }
   .buyer-cart .cart-quantity { grid-column: 1; }
 }
-.buyer-cart :is(.cart-lines, .cart-total ul):focus-visible { scroll-margin-block: 0; }
+.buyer-cart :is(.cart-lines button, .cart-lines input, .cart-total ul):focus-visible { scroll-margin-block: 0; }

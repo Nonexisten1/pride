@@ -32,6 +32,6 @@ export function HeaderMenu({ label, trigger, children, className }: {
     onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(null) }}>
     <button type="button" aria-label={label} aria-controls={id} aria-expanded={!!open}
       onClick={() => setOpen(open === "click" ? null : "click")}>{trigger}</button>
-    <div id={id} hidden={!open} className="header-panel" onClick={() => setOpen(null)}>{children}</div>
+    <div id={id} hidden={!open} className="header-panel">{children}</div>
   </div>
 }

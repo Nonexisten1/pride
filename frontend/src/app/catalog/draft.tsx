@@ -131,7 +131,7 @@ export function OrderDraft({ storageKey, legacyKey, children, summaryAfterProduc
         event.preventDefault()
         if (!pending && !remaining && !unavailable) void run({ action: "submit", revision: cart.revision })
       }}>
-        <ul className="cart-lines divide-y divide-[#cbd0c2]" aria-label="Позиции в корзине" tabIndex={0}>
+        <ul className="cart-lines divide-y divide-[#cbd0c2]" aria-label="Позиции в корзине">
           {items.map(line => {
             const photo = photoUrl(line.thumbnail)
             const title = lineTitle(line)
@@ -164,7 +164,7 @@ export function OrderDraft({ storageKey, legacyKey, children, summaryAfterProduc
           })}
         </ul>
         <div className="cart-total grid gap-3">
-          {checkout && <ul aria-label="Состав заказа" tabIndex={0}>
+          {checkout && <ul aria-label="Состав заказа">
             {items.map(line => <li key={line.variant_id}>
               <span>{lineTitle(line)}</span>
               <span className="cart-pack-count">{line.quantity} ТП</span>
