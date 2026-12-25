@@ -87,6 +87,8 @@ async function main(mode) {
   for (const [prefix, token] of [["/portal/orders/", buyer], ["/admin/portal/orders/", manager]]) {
     const { order } = await read(prefix + snapshot.order.id, token)
     assert.deepEqual(orderSnapshot(order), snapshot.order)
+    assert.ok(Number.isInteger(order.order_number) && order.order_number > 0)
+    assert.equal(order.received_at, null)
   }
   const password = `Migration-${randomUUID()}`
   await post("/portal/invitations/accept", { token: snapshot.buyerInvite.token, password }, undefined, 201)

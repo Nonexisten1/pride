@@ -15,6 +15,8 @@ const pagination = z.object({
   offset: z.coerce.number().int().min(0).max(100000).default(0),
 }).strict()
 
+const buyerPagination = pagination.extend({ view: z.enum(["active", "archive"]).optional() })
+
 export type Position = { variant_id: string; quantity: number }
 type Snapshot = Position & { product_title: string; variant_title: string; unit_amount_kopecks: number }
 type Proposal = {
@@ -133,14 +135,29 @@ export async function submitOrder(req: MedusaRequest) {
 }
 
 export async function listOrders(req: MedusaRequest, staff: boolean) {
-  const { limit, offset } = parse(pagination, req.query)
+  const { limit, offset, view } = staff
+    ? { ...parse(pagination, req.query), view: undefined }
+    : parse(buyerPagination, req.query)
   const service = admission(req.scope)
   if (staff) await staffFor(req)
-  const filter = staff ? {} : { company_id: (await customerCompany(req)).id }
-  const [orders, count] = await service.listAndCountOrderRequests(filter, {
+  const filter = staff ? {} : { company_id: (await customerCompany(req)).id,
+    ...(view && { received_at: view === "active" ? null : { $ne: null } }) }
+  const [rows, count] = await service.listAndCountOrderRequests(filter, {
     take: limit, skip: offset, order: { created_at: "DESC", id: "DESC" },
   })
-  return { orders: orders.map(orderView), count, limit, offset }
+  const orders = rows.map(orderView)
+  if (staff || !orders.length) return { orders, count, limit, offset }
+
+  const ids = new Set(orders.flatMap(order => order.effective_items.map(item => item.variant_id)))
+  const query = req.scope.resolve(ContainerRegistrationKeys.QUERY)
+  const { data } = await query.graph({
+    entity: "product_variant", fields: ["id", "product.thumbnail", "product.status"], filters: { id: [...ids] },
+  })
+  const photos = new Map(data.map(({ id, product }) => [id, product?.status === "published" ? product.thumbnail : null]))
+  const cards = orders.map(order => ({ ...order,
+    effective_items: order.effective_items.map(item => ({ ...item, thumbnail: photos.get(item.variant_id) ?? null })),
+  }))
+  return { orders: cards, count, limit, offset }
 }
 
 export async function readOrder(req: MedusaRequest, staff: boolean) {

@@ -2,6 +2,8 @@ import { model } from "@medusajs/framework/utils"
 
 export default model.define("portal_order_request", {
   id: model.id({ prefix: "por" }).primaryKey(),
+  order_number: model.autoincrement().unique(),
+  received_at: model.dateTime().nullable(),
   company_id: model.text(),
   author_id: model.text().nullable(),
   request_id: model.text(),

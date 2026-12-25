@@ -70,8 +70,8 @@ const product = {
 }
 const productPath = "/portal/public-catalog?handle=%D0%B3%D1%83%D0%B1%D0%BA%D0%B0&limit=1"
 const order = {
-  id: "o1", created_at: "2026-12-02T09:00:00Z", status_label: "Заказ создан",
-  effective_items: [{ quantity: 3 }, { quantity: 10 }], effective_total_kopecks: 15000000, proposal: { status: "pending" },
+  id: "o1", order_number: 13892, created_at: "2026-12-02T09:00:00Z", status_label: "Заказ создан",
+  effective_items: [{ variant_id: "a", product_title: "Губка", thumbnail: "https://example.test/a.jpg", quantity: 3 }, { variant_id: "b", product_title: "Мочалка", quantity: 10 }], effective_total_kopecks: 15000000, proposal: { status: "pending" },
 }
 
 function respond(path, data, status = 200) {
@@ -154,7 +154,7 @@ test("buyer pages share the cabinet navigation and identify the current section"
   cookies.set("pride_customer", "buyer")
   respond("/portal/me?contact=1", profile)
   respond("/portal/orders?limit=5", { orders: [] })
-  respond("/portal/orders?limit=30&offset=0", { orders: [], count: 0 })
+  respond("/portal/orders?view=active&limit=30&offset=0", { orders: [], count: 0 })
   const layouts = [
     ["/account", await import("../src/app/account/layout"), await Account()],
     ["/orders", await import("../src/app/orders/layout"), await Orders({ searchParams: Promise.resolve({}) })],
@@ -192,7 +192,7 @@ test("the account and order history show the buyer's orders and keep profile nav
   assert.match(account, /href="\/orders\/o1".*Ожидает решения по предложению/)
   assert.match(account, /href="\/orders"/)
 
-  respond("/portal/orders?limit=30&offset=0", { orders: [{ ...order, proposal: null }], count: 1 })
+  respond("/portal/orders?view=active&limit=30&offset=0", { orders: [{ ...order, proposal: null }], count: 1 })
   const history = renderToStaticMarkup(await Orders({ searchParams: Promise.resolve({}) }))
   assert.match(history, /href="\/orders\/o1"/)
   assert.doesNotMatch(history, /Ожидает решения/)
@@ -355,24 +355,27 @@ test("old history links redirect to the same orders page and never trust raw que
 test("orders show the effective position count, total and links for each order without extra requests", async () => {
   const open = async page => renderToStaticMarkup(await Orders({ searchParams: Promise.resolve({ page }) }))
   cookies.set("pride_customer", "buyer")
-  respond("/portal/orders?limit=30&offset=0", { orders: [], count: 0 })
+  respond("/portal/orders?view=active&limit=30&offset=0", { orders: [], count: 0 })
   assert.match(await open(), /У компании пока нет заявок/)
-  respond("/portal/orders?limit=30&offset=30", {
+  respond("/portal/orders?view=active&limit=30&offset=30", {
     orders: [{ ...order, status_label: "Заявка отправлена", proposal: null }], count: 70,
   })
   document.body.innerHTML = await open("2")
-  assert.equal(document.querySelector('a[href="/orders/o1"]').textContent, "Детали заказа")
+  assert.equal(document.querySelector('a[href="/orders/o1"]').textContent, "№0013892")
   assert.match(document.body.textContent, /Заявка отправлена/)
   assert.match(document.body.textContent, /Кол-во позиций: 3/)
   assert.match(document.body.textContent, /150\s000,00\s₽/)
   assert.ok(document.querySelector('a[href="/chat?order_id=o1"]'))
-  assert.ok(document.querySelector('a[href="/documents?order_id=o1"]'))
+  assert.equal(document.querySelector('.order-products img').alt, "Губка")
+  assert.match(document.body.textContent, /Мочалка/)
+  assert.equal(document.querySelector('.order-products button'), null)
+  assert.equal(document.querySelector('.order-tabs [aria-current]').textContent, 'Активные')
   const links = [...document.querySelectorAll('nav[aria-label="Страницы заявок"] a')]
   assert.deepEqual(links.map(link => link.getAttribute("href")), ["/orders?page=1", "/orders?page=3"])
   assert.equal(requests.length, 2)
-  respond("/portal/orders?limit=30&offset=60", { orders: [], count: 1 })
+  respond("/portal/orders?view=active&limit=30&offset=60", { orders: [], count: 1 })
   assert.match(await open("3"), /На этой странице заявок нет/)
-  respond("/portal/orders?limit=30&offset=0", {}, 401)
+  respond("/portal/orders?view=active&limit=30&offset=0", {}, 401)
   await assert.rejects(() => open(), /redirect \/login/)
 })
 
@@ -703,4 +706,38 @@ test("a stale signed-in tab cannot write favorites to a different customer sessi
   assert.equal(localStorage.getItem(favoritesKey), null)
   assert.equal(heart().getAttribute("aria-pressed"), "false")
   assert.match(document.querySelector('[role="status"]').textContent, /Не удалось/)
+})
+
+
+test("archive preserves its page and offers details without a chat button", async () => {
+  cookies.set("pride_customer", "buyer")
+  const open = page => Orders({ searchParams: Promise.resolve({ tab: "archive", page }) })
+  respond("/portal/orders?view=archive&limit=30&offset=0", { orders: [], count: 0 })
+  assert.match(renderToStaticMarkup(await open()), /Архив пока пуст/)
+  respond("/portal/orders?view=archive&limit=30&offset=30", { orders: [{ ...order, received_at: order.created_at, proposal: null }], count: 70 })
+  document.body.innerHTML = renderToStaticMarkup(await open("2"))
+  assert.equal(document.querySelector('.order-tabs [aria-current]').textContent, 'Архив')
+  assert.match(document.body.textContent, /Получен/)
+  assert.equal(document.querySelector('.order-chat'), null)
+  assert.ok(document.querySelector('a[href="/orders/o1"]'))
+  assert.ok(document.querySelector('a[href="/orders?tab=archive&page=3"]'))
+})
+
+test("arrows move the photo and quantity together in just one order", async () => {
+  const { OrderList } = await import("../src/app/orders/order-list")
+  const third = { variant_id: "c", quantity: 42, product_title: "Щётка", thumbnail: "https://example.test/c.jpg" }
+  const row = { ...order, effective_items: [...order.effective_items, third] }
+  root = createRoot(document.body)
+  await act(() => root.render(createElement(OrderList, { orders: [row, { ...row, id: "o2", order_number: 2 }] })))
+  const [first, second] = document.querySelectorAll(".order-products")
+  const next = '[aria-label="Следующий товар"]'
+  const prev = '[aria-label="Предыдущий товар"]'
+  assert.equal(first.querySelector(prev), null)
+  await act(() => first.querySelector(next).click())
+  assert.equal(first.querySelector(next), null)
+  assert.equal(first.querySelector("img").alt, "Щётка")
+  assert.match(first.textContent, /Кол-во позиций: 42/)
+  assert.equal(second.querySelector("img").alt, "Губка")
+  await act(() => first.querySelector(prev).click())
+  assert.equal(first.querySelector("img").alt, "Губка")
 })

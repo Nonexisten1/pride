@@ -1,4 +1,5 @@
 export type OrderLine = {
+  thumbnail?: string | null
   variant_id: string
   product_title: string
   variant_title: string
@@ -6,7 +7,11 @@ export type OrderLine = {
   quantity: number
 }
 
+export const orderNumber = (number: number) => `№${String(number).padStart(7, "0")}`
+
 export type Order = {
+  order_number: number
+  received_at: string | null
   id: string
   created_at: string
   company_id: string
